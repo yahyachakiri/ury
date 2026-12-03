@@ -3890,7 +3890,7 @@ Acceptance criteria and manual test (test-dev, Pro, POS Profile 1, "Test ..." it
 Notes: the reason of a waiter call travels in the realtime event only (a till closed at that moment never sees it,
 as for bill requests). The `.dark` theme is not overridden (the app does not use it).
 
-Patch file: `patches/87-qr-cancel-call-waiter-blue.patch`. Commit: not committed yet.
+Patch file: `patches/87-qr-cancel-call-waiter-blue.patch`. Commit: 9fffeda7.
 
 ## Build and deploy
 
