@@ -80,7 +80,7 @@ export interface CustomerOrder {
 
 export interface QrOrderRequest {
   name: string
-  status: 'Pending' | 'Accepted' | 'Refused'
+  status: 'Pending' | 'Accepted' | 'Refused' | 'Cancelled'
   reason: string
   items: { item_name: string; qty: number }[]
 }
@@ -227,6 +227,26 @@ export async function addItems(
 
 export async function requestBill(session: string): Promise<{ status: string; request: string }> {
   const response = await call.post<FrappeResponse<{ status: string; request: string }>>(`${M}.request_bill`, { _lang: activeLang(), session })
+  return response.message
+}
+
+// Patch 87 (ticket 139): erp_restaurant endpoints, not URY overrides.
+const ERP = 'erp_restaurant.erp_restaurant.api.ury_compat'
+
+export type CallReason = 'question' | 'order' | 'other'
+
+/** A table order still waiting for the counter (request given), else the session's pickup order not started. */
+export async function cancelOrder(session: string, request?: string): Promise<{ status: string }> {
+  const response = await call.post<FrappeResponse<{ status: string }>>(`${ERP}.cancel_customer_order`, {
+    _lang: activeLang(),
+    session,
+    request: request || '',
+  })
+  return response.message
+}
+
+export async function callWaiter(session: string, reason: CallReason): Promise<{ status: string }> {
+  const response = await call.post<FrappeResponse<{ status: string }>>(`${ERP}.call_waiter`, { _lang: activeLang(), session, reason })
   return response.message
 }
 

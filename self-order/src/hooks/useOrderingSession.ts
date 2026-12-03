@@ -1,7 +1,9 @@
-import { useCallback, useEffect, useState } from 'react'
+import { useCallback, useEffect, useRef, useState } from 'react'
 import {
   addItems,
   bootstrap,
+  callWaiter,
+  cancelOrder,
   clearResumeContext,
   createPaymentRequest,
   getCurrentOrder,
@@ -10,6 +12,7 @@ import {
   getStoredContext,
   requestBill,
   storeContext,
+  type CallReason,
   type CustomerOrder,
   type MenuItem,
   type OrderingContext,
@@ -76,6 +79,11 @@ export function useOrderingSession(initialContext?: OrderingContext) {
   const [submitting, setSubmitting] = useState(false)
   const [error, setError] = useState<string | null>(null)
   const [billRequested, setBillRequested] = useState(false)
+  // Patch 87 (ticket 139): customer cancel and "call a waiter".
+  const [cancelling, setCancelling] = useState<string | null>(null)
+  const [orderCancelled, setOrderCancelled] = useState(false)
+  const [waiterCalled, setWaiterCalled] = useState(false)
+  const waiterTimer = useRef<number | null>(null)
   const [paymentRequest, setPaymentRequest] = useState<PaymentRequestResult | null>(null)
   const [payingOnline, setPayingOnline] = useState(false)
 
@@ -185,6 +193,9 @@ export function useOrderingSession(initialContext?: OrderingContext) {
     setCart({})
     setOrder(null)
     setBillRequested(false)
+    setOrderCancelled(false)
+    setWaiterCalled(false)
+    if (waiterTimer.current) window.clearTimeout(waiterTimer.current)
     setPaymentRequest(null)
     setPayingOnline(false)
     setSubmitting(false)
@@ -249,6 +260,38 @@ export function useOrderingSession(initialContext?: OrderingContext) {
     }
   }
 
+  async function handleCancel(request?: string) {
+    if (!context) return
+    setCancelling(request || 'order')
+    setError(null)
+    try {
+      await cancelOrder(context.session, request)
+      if (!request) setOrderCancelled(true)
+      await loadOrder(context.session).catch(() => undefined)
+    } catch (err) {
+      setError(parseFrappeError(err, tr('cancel_failed')))
+      loadOrder(context.session).catch(() => undefined)
+    } finally {
+      setCancelling(null)
+    }
+  }
+
+  async function handleCallWaiter(reason: CallReason) {
+    if (!context) return
+    setError(null)
+    // Shown at once (no second tap while the call travels); taken back if it fails.
+    setWaiterCalled(true)
+    try {
+      await callWaiter(context.session, reason)
+      // The server takes one call per table session every 2 minutes; the button comes back after that.
+      if (waiterTimer.current) window.clearTimeout(waiterTimer.current)
+      waiterTimer.current = window.setTimeout(() => setWaiterCalled(false), 2 * 60 * 1000)
+    } catch (err) {
+      setWaiterCalled(false)
+      setError(parseFrappeError(err, tr('call_failed')))
+    }
+  }
+
   async function payOnline() {
     if (!context) return
     setPayingOnline(true)
@@ -284,6 +327,11 @@ export function useOrderingSession(initialContext?: OrderingContext) {
     decrementCart,
     submitCart,
     handleRequestBill,
+    cancelling,
+    orderCancelled,
+    waiterCalled,
+    handleCancel,
+    handleCallWaiter,
     payOnline,
     resetSession,
     cartItems,

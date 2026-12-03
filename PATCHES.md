@@ -3833,6 +3833,65 @@ Patch file: `patches/86-phone-screen-without-loyalty-lock-on-resize.patch`. Comm
 
 Browser check 2026-11-26 (test-dev.reflowgo.ma on Comptoir, Administrator, Chrome, after the dev deploy of b5f0b63d): nothing of this patch could be seen. The window could not be made narrower than 1024 px by the automation, and the till "Test Dev" was held by another device, so /pos went to the "till already open" page (holder and time shown, "Prendre la main" not tapped). Not checked: every acceptance step (phone screen without the scan button, a Pro site's screen, the claim after widening, narrowing and widening again, the waiter app), Arabic, English.
 
+### Patch 87 — QR ordering app: customer cancel, "Appeler un serveur", Reflowgo blue; till alerts for both
+
+Owner 2026-12-03, ticket 139 (workspace `tasks/139-qr-app-cancel-call-waiter-blue-buttons.md`).
+
+Files touched: `self-order/src/lib/api.ts` (`cancelOrder`, `callWaiter` on erp_restaurant's `api.ury_compat`;
+request status `Cancelled`), `self-order/src/hooks/useOrderingSession.ts` (`handleCancel`, `handleCallWaiter`,
+`cancelling`, `orderCancelled`, `waiterCalled`, reset in `resetSession`), `self-order/src/layouts/MobileQRLayout.tsx`
+(buttons and texts), `self-order/src/i18n.tsx` (14 keys, en / fr / ar), `self-order/src/index.css` (`--primary` and
+`--ring` set to Reflowgo blue #3550D8 for this app only, unlayered after the shared theme import),
+`pos/src/components/SelfOrderListener.tsx` (Patch 43's listener: kinds `assistance` and `cancelled`),
+`pos/src/i18n/locales/*.json` (5 keys in the fork's `self_order` block).
+
+What it does (phone layout of the customer app, `MobileQRLayout`; kiosk and tablet layouts unchanged):
+1. A table order waiting for the counter has "Annuler" (second tap "Touchez encore pour annuler"); once cancelled it
+   reads "Vous avez annulé cette commande". A pickup order whose kitchen ticket is still held has "Annuler ma
+   commande"; once cancelled the order is replaced by "Votre commande est annulée..." and "Recommencer". The server
+   decides (erp_restaurant `qr_validation.cancel_by_customer`): a refusal shows its message above the menu.
+2. A table session has "Appeler un serveur": a choice of "Une question", "Ajouter quelque chose", "Autre chose", then
+   "Un serveur arrive" for 2 minutes (the server takes one call per session in that time).
+3. Place order, Request bill and the new buttons use the app's primary colour, now Reflowgo blue; Request bill is a
+   blue outline instead of grey.
+4. Till and waiter app: a waiter call shows a toast "T5 appelle un serveur : une question", one per table, with
+   "Ouvrir la commande" on the till when the table has an order and "Ouvrir la table" in the waiter app (Patch 79's
+   card); a pickup order cancelled by the customer drops its order toast, says "Commande QR n° 7 annulée par le
+   client" for 8 s and reloads Orders. A request cancelled by the customer leaves every till through the existing
+   `request_done` event.
+
+Why not in erp_restaurant alone: the buttons are drawn by the customer app and the toasts by the till's React
+listener, both URY bundles. erp_restaurant side: `api/ury_compat.cancel_customer_order` and `call_waiter` (guest,
+POST, rate-limited per session: customers share the restaurant's Wi-Fi address), `qr_validation.cancel_by_customer` / `call_waiter` (row locks, session checks, URY
+Service Request type Assistance), `self_order_alerts.notify_customer_cancel` / `notify_call_waiter`, QR Order
+Request status Cancelled (migrate).
+
+Risk profile: medium for `MobileQRLayout.tsx` and `useOrderingSession.ts` (upstream files of an app upstream is
+still building: expect conflicts on an upstream move), low for the rest (the till change sits in the fork's own
+listener, Patch 43). The customer app is not built by the deploy (`cd apps/ury/self-order && yarn build` by hand). pos-store.ts and OrderPanel.tsx untouched. The shared
+`packages/ui` theme is not changed.
+
+Acceptance criteria and manual test (test-dev, Pro, POS Profile 1, "Test ..." items):
+1. QR table order sent, then "Annuler" twice: the request reads cancelled, the till and the waiter app drop its
+   Valider / Refuser toast, nothing on the table's order, no kitchen ticket.
+2. A request already validated has no "Annuler".
+3. QR pickup order sent, then "Annuler ma commande" twice: the order is cancelled (Orders, Cancelled, reason "Annulée
+   par le client (commande QR)"), the till's order toast goes; after the cashier printed the bill, the cancel is refused
+   with "Le comptoir a déjà pris en charge cette commande...".
+4. "Appeler un serveur" > "Une question": a toast on the till and the waiter app within a few seconds; a second call
+   within 2 minutes alerts nobody.
+5. Waiter app: the call's toast has "Ouvrir la table"; till: "Ouvrir la commande" only when the table has an open
+   order, plain text otherwise.
+6. After a pickup cancel, ordering again on that page is refused; "Recommencer" starts a new order.
+7. A cancel button left at "Touchez encore pour annuler" goes back after 4 s.
+8. The staff-edit refusal of a pickup cancel needs a real cashier login (an edit as Administrator is not seen).
+9. Buttons blue; fr, ar (right to left), en.
+
+Notes: the reason of a waiter call travels in the realtime event only (a till closed at that moment never sees it,
+as for bill requests). The `.dark` theme is not overridden (the app does not use it).
+
+Patch file: `patches/87-qr-cancel-call-waiter-blue.patch`. Commit: not committed yet.
+
 ## Build and deploy
 
 `pos/vite.config.ts` builds directly into `ury/public/pos` inside this

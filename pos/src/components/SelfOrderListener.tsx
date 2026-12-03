@@ -32,7 +32,9 @@ interface QrRequest {
 }
 
 interface SelfOrderEvent {
-  kind: 'order' | 'bill' | 'request' | 'request_done';
+  // Patch 87 (ticket 139): 'assistance' (a table calls a waiter), 'cancelled' (a customer cancelled their pickup order).
+  kind: 'order' | 'bill' | 'request' | 'request_done' | 'assistance' | 'cancelled';
+  reason?: 'question' | 'order' | 'other';
   invoice: string;
   order_number?: string | number;
   table?: string;
@@ -82,6 +84,10 @@ function message(e: SelfOrderEvent): string {
   if (e.kind === 'bill') {
     return t('self_order.bill_requested', { table: e.table || '', number });
   }
+  if (e.kind === 'assistance') {
+    return t('self_order.assistance', { table: e.table || '', reason: t(`self_order.reason_${e.reason || 'other'}`) });
+  }
+  if (e.kind === 'cancelled') return t('self_order.customer_cancelled', { number });
   const qty = e.qty || 0;
   if (e.table) return t('self_order.new_order_table', { table: e.table, number, qty });
   if (!e.pay_first) return t('self_order.new_order_pickup', { number, qty });
@@ -247,7 +253,14 @@ const SelfOrderListener: React.FC = () => {
     let cancelled = false;
 
     const onEvent = (e: SelfOrderEvent) => {
-      if (!e?.invoice) return;
+      // A waiter call from a table whose order still waits for Valider has no invoice yet (Patch 87).
+      if (!e?.invoice && !(e?.kind === 'assistance' && e.table)) return;
+      if (e.kind === 'cancelled') {
+        toast.dismiss(`order-${e.invoice}`);
+        toast.info(<div dir={getActiveDirection()}>{message(e)}</div>, { position: 'top-right', autoClose: 8000, theme: 'colored' });
+        refreshOrdersPage();
+        return;
+      }
       if (e.kind === 'request_done') {
         toast.dismiss(requestToastId(e.invoice));
         refreshOrdersPage();
@@ -260,9 +273,9 @@ const SelfOrderListener: React.FC = () => {
         return;
       }
       // One toast per order and kind: a customer adding more replaces the earlier one.
-      const toastId = `${e.kind}-${e.invoice}`;
+      const toastId = e.kind === 'assistance' ? `assistance-${e.table}` : `${e.kind}-${e.invoice}`;
       const content =
-        e.kind === 'bill' ? (
+        e.kind === 'bill' || e.kind === 'assistance' ? (
           <BillRequestCard event={e} toastId={toastId} />
         ) : (
           <div dir={getActiveDirection()}>{message(e)}</div>
@@ -315,9 +328,10 @@ const OPEN_ORDER_EVENT = 'erp-self-order-open';
 const OPEN_TABLE_EVENT = 'erp-self-order-open-table';
 
 // Patch 79: "Demander l'addition" with its action: Orders on the till, the table in the waiter app.
+// Patch 87: also a waiter call; on the till only when the table has an order to open.
 const BillRequestCard: React.FC<{ event: SelfOrderEvent; toastId: string }> = ({ event, toastId }) => {
   const till = onTill();
-  if (!till && !event.table) return <div dir={getActiveDirection()}>{message(event)}</div>;
+  if ((!till && !event.table) || (till && !event.invoice)) return <div dir={getActiveDirection()}>{message(event)}</div>;
   const open = () => {
     if (till) {
       openInOrders(toastId, event.invoice);

@@ -69,6 +69,21 @@ const en = {
   request_accepted: 'Confirmed by the counter',
   request_refused: 'Refused by the counter: {reason}',
   pay_first: 'Pay at the counter to start the preparation.',
+  // Patch 87 (ticket 139): customer cancel, call a waiter.
+  request_cancelled: "You cancelled this order",
+  cancel_order: "Cancel my order",
+  cancel_request: "Cancel",
+  cancel_confirm: "Tap again to cancel",
+  cancelling: "Cancelling…",
+  cancel_failed: "The order could not be cancelled.",
+  order_cancelled: "Your order is cancelled. Scan the code again to order.",
+  call_waiter: "Call a waiter",
+  call_why: "What do you need?",
+  call_question: "A question",
+  call_order: "Add something",
+  call_other: "Something else",
+  waiter_called: "A waiter is on the way",
+  call_failed: "The waiter could not be called. Please try again.",
 }
 type Key = keyof typeof en
 
@@ -129,6 +144,21 @@ const fr: Record<Key, string> = {
   request_accepted: 'Validée par le comptoir',
   request_refused: 'Refusée par le comptoir : {reason}',
   pay_first: 'Payez au comptoir pour lancer la préparation.',
+  // Patch 87 (ticket 139): customer cancel, call a waiter.
+  request_cancelled: "Vous avez annulé cette commande",
+  cancel_order: "Annuler ma commande",
+  cancel_request: "Annuler",
+  cancel_confirm: "Touchez encore pour annuler",
+  cancelling: "Annulation…",
+  cancel_failed: "La commande n'a pas pu être annulée.",
+  order_cancelled: "Votre commande est annulée. Scannez à nouveau le code pour commander.",
+  call_waiter: "Appeler un serveur",
+  call_why: "De quoi avez-vous besoin ?",
+  call_question: "Une question",
+  call_order: "Ajouter quelque chose",
+  call_other: "Autre chose",
+  waiter_called: "Un serveur arrive",
+  call_failed: "Le serveur n'a pas pu être appelé. Réessayez.",
 }
 
 const ar: Record<Key, string> = {
@@ -188,6 +218,21 @@ const ar: Record<Key, string> = {
   request_accepted: 'تم التأكيد من الصندوق',
   request_refused: 'رفضه الصندوق: {reason}',
   pay_first: 'ادفع عند الصندوق لبدء التحضير.',
+  // Patch 87 (ticket 139): customer cancel, call a waiter.
+  request_cancelled: "لقد ألغيتم هذا الطلب",
+  cancel_order: "إلغاء طلبي",
+  cancel_request: "إلغاء",
+  cancel_confirm: "اضغطوا مرة أخرى للإلغاء",
+  cancelling: "جارٍ الإلغاء…",
+  cancel_failed: "تعذّر إلغاء الطلب.",
+  order_cancelled: "تم إلغاء طلبكم. امسحوا الرمز من جديد للطلب.",
+  call_waiter: "طلب نادل",
+  call_why: "ماذا تحتاجون؟",
+  call_question: "سؤال",
+  call_order: "إضافة شيء",
+  call_other: "شيء آخر",
+  waiter_called: "النادل في الطريق",
+  call_failed: "تعذّر طلب النادل. حاولوا مرة أخرى.",
 }
 
 const MESSAGES: Record<Lang, Record<Key, string>> = { en, fr, ar }

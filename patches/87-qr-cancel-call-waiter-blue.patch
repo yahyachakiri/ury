@@ -1,0 +1,483 @@
+diff --git a/pos/src/components/SelfOrderListener.tsx b/pos/src/components/SelfOrderListener.tsx
+index 1f0bef7c..af89bb3b 100644
+--- a/pos/src/components/SelfOrderListener.tsx
++++ b/pos/src/components/SelfOrderListener.tsx
+@@ -32,7 +32,9 @@ interface QrRequest {
+ }
+ 
+ interface SelfOrderEvent {
+-  kind: 'order' | 'bill' | 'request' | 'request_done';
++  // Patch 87 (ticket 139): 'assistance' (a table calls a waiter), 'cancelled' (a customer cancelled their pickup order).
++  kind: 'order' | 'bill' | 'request' | 'request_done' | 'assistance' | 'cancelled';
++  reason?: 'question' | 'order' | 'other';
+   invoice: string;
+   order_number?: string | number;
+   table?: string;
+@@ -82,6 +84,10 @@ function message(e: SelfOrderEvent): string {
+   if (e.kind === 'bill') {
+     return t('self_order.bill_requested', { table: e.table || '', number });
+   }
++  if (e.kind === 'assistance') {
++    return t('self_order.assistance', { table: e.table || '', reason: t(`self_order.reason_${e.reason || 'other'}`) });
++  }
++  if (e.kind === 'cancelled') return t('self_order.customer_cancelled', { number });
+   const qty = e.qty || 0;
+   if (e.table) return t('self_order.new_order_table', { table: e.table, number, qty });
+   if (!e.pay_first) return t('self_order.new_order_pickup', { number, qty });
+@@ -247,7 +253,14 @@ const SelfOrderListener: React.FC = () => {
+     let cancelled = false;
+ 
+     const onEvent = (e: SelfOrderEvent) => {
+-      if (!e?.invoice) return;
++      // A waiter call from a table whose order still waits for Valider has no invoice yet (Patch 87).
++      if (!e?.invoice && !(e?.kind === 'assistance' && e.table)) return;
++      if (e.kind === 'cancelled') {
++        toast.dismiss(`order-${e.invoice}`);
++        toast.info(<div dir={getActiveDirection()}>{message(e)}</div>, { position: 'top-right', autoClose: 8000, theme: 'colored' });
++        refreshOrdersPage();
++        return;
++      }
+       if (e.kind === 'request_done') {
+         toast.dismiss(requestToastId(e.invoice));
+         refreshOrdersPage();
+@@ -260,9 +273,9 @@ const SelfOrderListener: React.FC = () => {
+         return;
+       }
+       // One toast per order and kind: a customer adding more replaces the earlier one.
+-      const toastId = `${e.kind}-${e.invoice}`;
++      const toastId = e.kind === 'assistance' ? `assistance-${e.table}` : `${e.kind}-${e.invoice}`;
+       const content =
+-        e.kind === 'bill' ? (
++        e.kind === 'bill' || e.kind === 'assistance' ? (
+           <BillRequestCard event={e} toastId={toastId} />
+         ) : (
+           <div dir={getActiveDirection()}>{message(e)}</div>
+@@ -315,9 +328,10 @@ const OPEN_ORDER_EVENT = 'erp-self-order-open';
+ const OPEN_TABLE_EVENT = 'erp-self-order-open-table';
+ 
+ // Patch 79: "Demander l'addition" with its action: Orders on the till, the table in the waiter app.
++// Patch 87: also a waiter call; on the till only when the table has an order to open.
+ const BillRequestCard: React.FC<{ event: SelfOrderEvent; toastId: string }> = ({ event, toastId }) => {
+   const till = onTill();
+-  if (!till && !event.table) return <div dir={getActiveDirection()}>{message(event)}</div>;
++  if ((!till && !event.table) || (till && !event.invoice)) return <div dir={getActiveDirection()}>{message(event)}</div>;
+   const open = () => {
+     if (till) {
+       openInOrders(toastId, event.invoice);
+diff --git a/pos/src/i18n/locales/ar.json b/pos/src/i18n/locales/ar.json
+index f002d251..30226957 100644
+--- a/pos/src/i18n/locales/ar.json
++++ b/pos/src/i18n/locales/ar.json
+@@ -686,6 +686,11 @@
+         "new_order_table": "طلب QR: {{table}} (رقم {{number}})، {{qty}} صنف",
+         "new_order_pickup": "طلب QR للسفري (رقم {{number}})، {{qty}} صنف",
+         "bill_requested": "{{table}} تطلب الفاتورة (رقم {{number}})",
++        "assistance": "{{table}} تطلب نادلاً: {{reason}}",
++        "reason_question": "سؤال",
++        "reason_order": "إضافة شيء",
++        "reason_other": "أخرى",
++        "customer_cancelled": "ألغى الزبون طلب QR رقم {{number}}",
+         "new_order_pickup_pay_first": "طلب QR للسفري (رقم {{number}})، {{qty}} صنف: يُدفع قبل المطبخ",
+         "new_order_pickup_open": "طلب QR للسفري (رقم {{number}})، {{qty}} صنف: اضغط عليه لفتحه، وطباعة التذكرة ترسله إلى المطبخ",
+         "request_title": "طلب QR للتأكيد: {{table}}، {{qty}} صنف",
+diff --git a/pos/src/i18n/locales/en.json b/pos/src/i18n/locales/en.json
+index fa845d77..36a90cb7 100644
+--- a/pos/src/i18n/locales/en.json
++++ b/pos/src/i18n/locales/en.json
+@@ -679,6 +679,11 @@
+     "new_order_table": "QR order: {{table}} (no. {{number}}), {{qty}} item(s)",
+     "new_order_pickup": "QR take-away order (no. {{number}}), {{qty}} item(s)",
+     "bill_requested": "{{table}} asks for the bill (no. {{number}})",
++    "assistance": "{{table}} calls a waiter: {{reason}}",
++    "reason_question": "a question",
++    "reason_order": "to add something",
++    "reason_other": "other",
++    "customer_cancelled": "QR order no. {{number}} cancelled by the customer",
+     "new_order_pickup_pay_first": "QR take-away order (no. {{number}}), {{qty}} item(s): take payment before the kitchen",
+     "new_order_pickup_open": "QR take-away order (no. {{number}}), {{qty}} item(s): tap to open it, printing its ticket sends it to the kitchen",
+     "request_title": "QR order to confirm: {{table}}, {{qty}} item(s)",
+diff --git a/pos/src/i18n/locales/fr.json b/pos/src/i18n/locales/fr.json
+index 83b29522..04ee7c09 100644
+--- a/pos/src/i18n/locales/fr.json
++++ b/pos/src/i18n/locales/fr.json
+@@ -679,6 +679,11 @@
+     "new_order_table": "Commande QR : {{table}} (n° {{number}}), articles : {{qty}}",
+     "new_order_pickup": "Commande QR à emporter (n° {{number}}), articles : {{qty}}",
+     "bill_requested": "{{table}} demande l'addition (n° {{number}})",
++    "assistance": "{{table}} appelle un serveur : {{reason}}",
++    "reason_question": "une question",
++    "reason_order": "ajouter quelque chose",
++    "reason_other": "autre",
++    "customer_cancelled": "Commande QR n° {{number}} annulée par le client",
+     "new_order_pickup_pay_first": "Commande QR à emporter (n° {{number}}), articles : {{qty}}, à encaisser avant la cuisine",
+     "new_order_pickup_open": "Commande QR à emporter (n° {{number}}), articles : {{qty}}. Touchez pour l'ouvrir ; l'impression du ticket l'envoie en cuisine",
+     "request_title": "Commande QR à valider : {{table}}, articles : {{qty}}",
+diff --git a/self-order/src/hooks/useOrderingSession.ts b/self-order/src/hooks/useOrderingSession.ts
+index 21d74433..077d156d 100644
+--- a/self-order/src/hooks/useOrderingSession.ts
++++ b/self-order/src/hooks/useOrderingSession.ts
+@@ -1,7 +1,9 @@
+-import { useCallback, useEffect, useState } from 'react'
++import { useCallback, useEffect, useRef, useState } from 'react'
+ import {
+   addItems,
+   bootstrap,
++  callWaiter,
++  cancelOrder,
+   clearResumeContext,
+   createPaymentRequest,
+   getCurrentOrder,
+@@ -10,6 +12,7 @@ import {
+   getStoredContext,
+   requestBill,
+   storeContext,
++  type CallReason,
+   type CustomerOrder,
+   type MenuItem,
+   type OrderingContext,
+@@ -76,6 +79,11 @@ export function useOrderingSession(initialContext?: OrderingContext) {
+   const [submitting, setSubmitting] = useState(false)
+   const [error, setError] = useState<string | null>(null)
+   const [billRequested, setBillRequested] = useState(false)
++  // Patch 87 (ticket 139): customer cancel and "call a waiter".
++  const [cancelling, setCancelling] = useState<string | null>(null)
++  const [orderCancelled, setOrderCancelled] = useState(false)
++  const [waiterCalled, setWaiterCalled] = useState(false)
++  const waiterTimer = useRef<number | null>(null)
+   const [paymentRequest, setPaymentRequest] = useState<PaymentRequestResult | null>(null)
+   const [payingOnline, setPayingOnline] = useState(false)
+ 
+@@ -185,6 +193,9 @@ export function useOrderingSession(initialContext?: OrderingContext) {
+     setCart({})
+     setOrder(null)
+     setBillRequested(false)
++    setOrderCancelled(false)
++    setWaiterCalled(false)
++    if (waiterTimer.current) window.clearTimeout(waiterTimer.current)
+     setPaymentRequest(null)
+     setPayingOnline(false)
+     setSubmitting(false)
+@@ -249,6 +260,38 @@ export function useOrderingSession(initialContext?: OrderingContext) {
+     }
+   }
+ 
++  async function handleCancel(request?: string) {
++    if (!context) return
++    setCancelling(request || 'order')
++    setError(null)
++    try {
++      await cancelOrder(context.session, request)
++      if (!request) setOrderCancelled(true)
++      await loadOrder(context.session).catch(() => undefined)
++    } catch (err) {
++      setError(parseFrappeError(err, tr('cancel_failed')))
++      loadOrder(context.session).catch(() => undefined)
++    } finally {
++      setCancelling(null)
++    }
++  }
++
++  async function handleCallWaiter(reason: CallReason) {
++    if (!context) return
++    setError(null)
++    // Shown at once (no second tap while the call travels); taken back if it fails.
++    setWaiterCalled(true)
++    try {
++      await callWaiter(context.session, reason)
++      // The server takes one call per table session every 2 minutes; the button comes back after that.
++      if (waiterTimer.current) window.clearTimeout(waiterTimer.current)
++      waiterTimer.current = window.setTimeout(() => setWaiterCalled(false), 2 * 60 * 1000)
++    } catch (err) {
++      setWaiterCalled(false)
++      setError(parseFrappeError(err, tr('call_failed')))
++    }
++  }
++
+   async function payOnline() {
+     if (!context) return
+     setPayingOnline(true)
+@@ -284,6 +327,11 @@ export function useOrderingSession(initialContext?: OrderingContext) {
+     decrementCart,
+     submitCart,
+     handleRequestBill,
++    cancelling,
++    orderCancelled,
++    waiterCalled,
++    handleCancel,
++    handleCallWaiter,
+     payOnline,
+     resetSession,
+     cartItems,
+diff --git a/self-order/src/i18n.tsx b/self-order/src/i18n.tsx
+index 5d03a0e8..da4273a0 100644
+--- a/self-order/src/i18n.tsx
++++ b/self-order/src/i18n.tsx
+@@ -69,6 +69,21 @@ const en = {
+   request_accepted: 'Confirmed by the counter',
+   request_refused: 'Refused by the counter: {reason}',
+   pay_first: 'Pay at the counter to start the preparation.',
++  // Patch 87 (ticket 139): customer cancel, call a waiter.
++  request_cancelled: "You cancelled this order",
++  cancel_order: "Cancel my order",
++  cancel_request: "Cancel",
++  cancel_confirm: "Tap again to cancel",
++  cancelling: "Cancelling…",
++  cancel_failed: "The order could not be cancelled.",
++  order_cancelled: "Your order is cancelled. Scan the code again to order.",
++  call_waiter: "Call a waiter",
++  call_why: "What do you need?",
++  call_question: "A question",
++  call_order: "Add something",
++  call_other: "Something else",
++  waiter_called: "A waiter is on the way",
++  call_failed: "The waiter could not be called. Please try again.",
+ }
+ type Key = keyof typeof en
+ 
+@@ -129,6 +144,21 @@ const fr: Record<Key, string> = {
+   request_accepted: 'Validée par le comptoir',
+   request_refused: 'Refusée par le comptoir : {reason}',
+   pay_first: 'Payez au comptoir pour lancer la préparation.',
++  // Patch 87 (ticket 139): customer cancel, call a waiter.
++  request_cancelled: "Vous avez annulé cette commande",
++  cancel_order: "Annuler ma commande",
++  cancel_request: "Annuler",
++  cancel_confirm: "Touchez encore pour annuler",
++  cancelling: "Annulation…",
++  cancel_failed: "La commande n'a pas pu être annulée.",
++  order_cancelled: "Votre commande est annulée. Scannez à nouveau le code pour commander.",
++  call_waiter: "Appeler un serveur",
++  call_why: "De quoi avez-vous besoin ?",
++  call_question: "Une question",
++  call_order: "Ajouter quelque chose",
++  call_other: "Autre chose",
++  waiter_called: "Un serveur arrive",
++  call_failed: "Le serveur n'a pas pu être appelé. Réessayez.",
+ }
+ 
+ const ar: Record<Key, string> = {
+@@ -188,6 +218,21 @@ const ar: Record<Key, string> = {
+   request_accepted: 'تم التأكيد من الصندوق',
+   request_refused: 'رفضه الصندوق: {reason}',
+   pay_first: 'ادفع عند الصندوق لبدء التحضير.',
++  // Patch 87 (ticket 139): customer cancel, call a waiter.
++  request_cancelled: "لقد ألغيتم هذا الطلب",
++  cancel_order: "إلغاء طلبي",
++  cancel_request: "إلغاء",
++  cancel_confirm: "اضغطوا مرة أخرى للإلغاء",
++  cancelling: "جارٍ الإلغاء…",
++  cancel_failed: "تعذّر إلغاء الطلب.",
++  order_cancelled: "تم إلغاء طلبكم. امسحوا الرمز من جديد للطلب.",
++  call_waiter: "طلب نادل",
++  call_why: "ماذا تحتاجون؟",
++  call_question: "سؤال",
++  call_order: "إضافة شيء",
++  call_other: "شيء آخر",
++  waiter_called: "النادل في الطريق",
++  call_failed: "تعذّر طلب النادل. حاولوا مرة أخرى.",
+ }
+ 
+ const MESSAGES: Record<Lang, Record<Key, string>> = { en, fr, ar }
+diff --git a/self-order/src/index.css b/self-order/src/index.css
+index 04d4c54b..3f2fbf3c 100644
+--- a/self-order/src/index.css
++++ b/self-order/src/index.css
+@@ -9,3 +9,10 @@
+     @apply bg-background text-foreground;
+   }
+ }
++
++/* Patch 87 (ticket 139, owner 2026-12-03): the customer app's buttons in Reflowgo blue #3550D8. Here only:
++   packages/ui's theme.css is shared with the till. */
++:root {
++  --primary: 230 68% 53%;
++  --ring: 230 68% 53%;
++}
+diff --git a/self-order/src/layouts/MobileQRLayout.tsx b/self-order/src/layouts/MobileQRLayout.tsx
+index 815ca87c..560378c6 100644
+--- a/self-order/src/layouts/MobileQRLayout.tsx
++++ b/self-order/src/layouts/MobileQRLayout.tsx
+@@ -1,6 +1,7 @@
++import { useState } from 'react'
+ import { formatCurrency } from '@ury/core'
+ import { useOrderingSession } from '../hooks/useOrderingSession'
+-import type { OrderingContext } from '../lib/api'
++import type { CallReason, OrderingContext } from '../lib/api'
+ import { LanguageSwitch, useI18n } from '../i18n'
+ 
+ interface LayoutProps {
+@@ -23,6 +24,11 @@ function MobileQRLayout({ initialContext }: LayoutProps) {
+     decrementCart,
+     submitCart,
+     handleRequestBill,
++    cancelling,
++    orderCancelled,
++    waiterCalled,
++    handleCancel,
++    handleCallWaiter,
+     payOnline,
+     resetSession,
+     cartItems,
+@@ -30,6 +36,26 @@ function MobileQRLayout({ initialContext }: LayoutProps) {
+     cartTotal,
+   } = useOrderingSession(initialContext)
+   const { t, items } = useI18n()
++  // Patch 87 (ticket 139): a cancel needs a second tap ("order" = the pickup order, else a request name);
++  // "call a waiter" asks why first.
++  const [confirming, setConfirming] = useState<string | null>(null)
++  const [choosingReason, setChoosingReason] = useState(false)
++
++  function tapCancel(target: string) {
++    if (confirming !== target) {
++      setConfirming(target)
++      // The second tap counts for 4 seconds only, so a stray tap later never cancels.
++      window.setTimeout(() => setConfirming((current) => (current === target ? null : current)), 4000)
++      return
++    }
++    setConfirming(null)
++    void handleCancel(target === 'order' ? undefined : target)
++  }
++
++  function chooseReason(reason: CallReason) {
++    setChoosingReason(false)
++    void handleCallWaiter(reason)
++  }
+ 
+   function handleStartOver() {
+     if (window.confirm(t('start_over_confirm'))) {
+@@ -94,17 +120,37 @@ function MobileQRLayout({ initialContext }: LayoutProps) {
+                   ? t('request_pending')
+                   : req.status === 'Accepted'
+                     ? t('request_accepted')
+-                    : t('request_refused', { reason: req.reason })}
++                    : req.status === 'Cancelled'
++                      ? t('request_cancelled')
++                      : t('request_refused', { reason: req.reason })}
+               </p>
+               <p className="text-muted-foreground">
+                 {req.items.map((line) => `${Number(line.qty)} × ${line.item_name}`).join(', ')}
+               </p>
++              {req.status === 'Pending' && (
++                <button
++                  className="mt-2 rounded-md border border-destructive px-3 py-1 text-xs font-medium text-destructive disabled:opacity-50"
++                  disabled={!!cancelling}
++                  onClick={() => tapCancel(req.name)}
++                >
++                  {cancelling === req.name ? t('cancelling') : confirming === req.name ? t('cancel_confirm') : t('cancel_request')}
++                </button>
++              )}
+             </div>
+           ))}
+         </section>
+       )}
+ 
+-      {order && order.items.length > 0 && (
++      {orderCancelled && (
++        <section className="mx-4 mt-4 rounded-lg border p-3 text-center text-sm">
++          <p className="font-medium">{t('order_cancelled')}</p>
++          <button onClick={resetSession} className="mt-3 w-full rounded-md bg-primary py-2 text-sm font-medium text-primary-foreground">
++            {t('start_over')}
++          </button>
++        </section>
++      )}
++
++      {!orderCancelled && order && order.items.length > 0 && (
+         <section className="mx-4 mt-4 rounded-lg border p-3">
+           <h2 className="mb-2 text-sm font-medium text-muted-foreground">{t('order_so_far')}</h2>
+           {isPickup && order.pickup_code && (
+@@ -143,13 +189,54 @@ function MobileQRLayout({ initialContext }: LayoutProps) {
+           )}
+           {!isPickup && context?.capabilities.request_bill_enabled && !order.billed && (
+             <button
+-              className="mt-3 w-full rounded-md border py-2 text-sm font-medium disabled:opacity-50"
++              className="mt-3 w-full rounded-md border border-primary py-2 text-sm font-medium text-primary disabled:opacity-50"
+               disabled={billRequested}
+               onClick={handleRequestBill}
+             >
+               {billRequested ? t('bill_requested') : t('request_bill')}
+             </button>
+           )}
++          {/* Patch 87: a pickup order nobody has started (kitchen ticket held until payment); the server checks again. */}
++          {isPickup && order.kitchen_on_payment && (
++            <button
++              className="mt-3 w-full rounded-md border border-destructive py-2 text-sm font-medium text-destructive disabled:opacity-50"
++              disabled={!!cancelling}
++              onClick={() => tapCancel('order')}
++            >
++              {cancelling === 'order' ? t('cancelling') : confirming === 'order' ? t('cancel_confirm') : t('cancel_order')}
++            </button>
++          )}
++        </section>
++      )}
++
++      {/* Patch 87: "call a waiter", from a table only. */}
++      {!isPickup && context?.table && (
++        <section className="mx-4 mt-4">
++          {waiterCalled ? (
++            <p className="rounded-md bg-primary/10 p-3 text-center text-sm font-medium text-primary">{t('waiter_called')}</p>
++          ) : choosingReason ? (
++            <div className="rounded-lg border border-primary p-3">
++              <p className="mb-2 text-sm font-medium">{t('call_why')}</p>
++              <div className="flex flex-wrap gap-2">
++                {(['question', 'order', 'other'] as const).map((reason) => (
++                  <button
++                    key={reason}
++                    onClick={() => chooseReason(reason)}
++                    className="rounded-full bg-primary px-3 py-1.5 text-sm font-medium text-primary-foreground"
++                  >
++                    {t(`call_${reason}`)}
++                  </button>
++                ))}
++              </div>
++            </div>
++          ) : (
++            <button
++              onClick={() => setChoosingReason(true)}
++              className="w-full rounded-md border border-primary py-2 text-sm font-medium text-primary"
++            >
++              {t('call_waiter')}
++            </button>
++          )}
+         </section>
+       )}
+ 
+diff --git a/self-order/src/lib/api.ts b/self-order/src/lib/api.ts
+index 05a349bf..d724c3c4 100644
+--- a/self-order/src/lib/api.ts
++++ b/self-order/src/lib/api.ts
+@@ -80,7 +80,7 @@ export interface CustomerOrder {
+ 
+ export interface QrOrderRequest {
+   name: string
+-  status: 'Pending' | 'Accepted' | 'Refused'
++  status: 'Pending' | 'Accepted' | 'Refused' | 'Cancelled'
+   reason: string
+   items: { item_name: string; qty: number }[]
+ }
+@@ -230,6 +230,26 @@ export async function requestBill(session: string): Promise<{ status: string; re
+   return response.message
+ }
+ 
++// Patch 87 (ticket 139): erp_restaurant endpoints, not URY overrides.
++const ERP = 'erp_restaurant.erp_restaurant.api.ury_compat'
++
++export type CallReason = 'question' | 'order' | 'other'
++
++/** A table order still waiting for the counter (request given), else the session's pickup order not started. */
++export async function cancelOrder(session: string, request?: string): Promise<{ status: string }> {
++  const response = await call.post<FrappeResponse<{ status: string }>>(`${ERP}.cancel_customer_order`, {
++    _lang: activeLang(),
++    session,
++    request: request || '',
++  })
++  return response.message
++}
++
++export async function callWaiter(session: string, reason: CallReason): Promise<{ status: string }> {
++  const response = await call.post<FrappeResponse<{ status: string }>>(`${ERP}.call_waiter`, { _lang: activeLang(), session, reason })
++  return response.message
++}
++
+ export async function getStatus(session: string): Promise<OrderStatus> {
+   const response = await call.get<FrappeResponse<OrderStatus>>(`${M}.get_order_status`, { _lang: activeLang(), session })
+   return response.message

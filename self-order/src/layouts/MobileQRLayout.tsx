@@ -1,6 +1,7 @@
+import { useState } from 'react'
 import { formatCurrency } from '@ury/core'
 import { useOrderingSession } from '../hooks/useOrderingSession'
-import type { OrderingContext } from '../lib/api'
+import type { CallReason, OrderingContext } from '../lib/api'
 import { LanguageSwitch, useI18n } from '../i18n'
 
 interface LayoutProps {
@@ -23,6 +24,11 @@ function MobileQRLayout({ initialContext }: LayoutProps) {
     decrementCart,
     submitCart,
     handleRequestBill,
+    cancelling,
+    orderCancelled,
+    waiterCalled,
+    handleCancel,
+    handleCallWaiter,
     payOnline,
     resetSession,
     cartItems,
@@ -30,6 +36,26 @@ function MobileQRLayout({ initialContext }: LayoutProps) {
     cartTotal,
   } = useOrderingSession(initialContext)
   const { t, items } = useI18n()
+  // Patch 87 (ticket 139): a cancel needs a second tap ("order" = the pickup order, else a request name);
+  // "call a waiter" asks why first.
+  const [confirming, setConfirming] = useState<string | null>(null)
+  const [choosingReason, setChoosingReason] = useState(false)
+
+  function tapCancel(target: string) {
+    if (confirming !== target) {
+      setConfirming(target)
+      // The second tap counts for 4 seconds only, so a stray tap later never cancels.
+      window.setTimeout(() => setConfirming((current) => (current === target ? null : current)), 4000)
+      return
+    }
+    setConfirming(null)
+    void handleCancel(target === 'order' ? undefined : target)
+  }
+
+  function chooseReason(reason: CallReason) {
+    setChoosingReason(false)
+    void handleCallWaiter(reason)
+  }
 
   function handleStartOver() {
     if (window.confirm(t('start_over_confirm'))) {
@@ -94,17 +120,37 @@ function MobileQRLayout({ initialContext }: LayoutProps) {
                   ? t('request_pending')
                   : req.status === 'Accepted'
                     ? t('request_accepted')
-                    : t('request_refused', { reason: req.reason })}
+                    : req.status === 'Cancelled'
+                      ? t('request_cancelled')
+                      : t('request_refused', { reason: req.reason })}
               </p>
               <p className="text-muted-foreground">
                 {req.items.map((line) => `${Number(line.qty)} × ${line.item_name}`).join(', ')}
               </p>
+              {req.status === 'Pending' && (
+                <button
+                  className="mt-2 rounded-md border border-destructive px-3 py-1 text-xs font-medium text-destructive disabled:opacity-50"
+                  disabled={!!cancelling}
+                  onClick={() => tapCancel(req.name)}
+                >
+                  {cancelling === req.name ? t('cancelling') : confirming === req.name ? t('cancel_confirm') : t('cancel_request')}
+                </button>
+              )}
             </div>
           ))}
         </section>
       )}
 
-      {order && order.items.length > 0 && (
+      {orderCancelled && (
+        <section className="mx-4 mt-4 rounded-lg border p-3 text-center text-sm">
+          <p className="font-medium">{t('order_cancelled')}</p>
+          <button onClick={resetSession} className="mt-3 w-full rounded-md bg-primary py-2 text-sm font-medium text-primary-foreground">
+            {t('start_over')}
+          </button>
+        </section>
+      )}
+
+      {!orderCancelled && order && order.items.length > 0 && (
         <section className="mx-4 mt-4 rounded-lg border p-3">
           <h2 className="mb-2 text-sm font-medium text-muted-foreground">{t('order_so_far')}</h2>
           {isPickup && order.pickup_code && (
@@ -143,11 +189,52 @@ function MobileQRLayout({ initialContext }: LayoutProps) {
           )}
           {!isPickup && context?.capabilities.request_bill_enabled && !order.billed && (
             <button
-              className="mt-3 w-full rounded-md border py-2 text-sm font-medium disabled:opacity-50"
+              className="mt-3 w-full rounded-md border border-primary py-2 text-sm font-medium text-primary disabled:opacity-50"
               disabled={billRequested}
               onClick={handleRequestBill}
             >
               {billRequested ? t('bill_requested') : t('request_bill')}
+            </button>
+          )}
+          {/* Patch 87: a pickup order nobody has started (kitchen ticket held until payment); the server checks again. */}
+          {isPickup && order.kitchen_on_payment && (
+            <button
+              className="mt-3 w-full rounded-md border border-destructive py-2 text-sm font-medium text-destructive disabled:opacity-50"
+              disabled={!!cancelling}
+              onClick={() => tapCancel('order')}
+            >
+              {cancelling === 'order' ? t('cancelling') : confirming === 'order' ? t('cancel_confirm') : t('cancel_order')}
+            </button>
+          )}
+        </section>
+      )}
+
+      {/* Patch 87: "call a waiter", from a table only. */}
+      {!isPickup && context?.table && (
+        <section className="mx-4 mt-4">
+          {waiterCalled ? (
+            <p className="rounded-md bg-primary/10 p-3 text-center text-sm font-medium text-primary">{t('waiter_called')}</p>
+          ) : choosingReason ? (
+            <div className="rounded-lg border border-primary p-3">
+              <p className="mb-2 text-sm font-medium">{t('call_why')}</p>
+              <div className="flex flex-wrap gap-2">
+                {(['question', 'order', 'other'] as const).map((reason) => (
+                  <button
+                    key={reason}
+                    onClick={() => chooseReason(reason)}
+                    className="rounded-full bg-primary px-3 py-1.5 text-sm font-medium text-primary-foreground"
+                  >
+                    {t(`call_${reason}`)}
+                  </button>
+                ))}
+              </div>
+            </div>
+          ) : (
+            <button
+              onClick={() => setChoosingReason(true)}
+              className="w-full rounded-md border border-primary py-2 text-sm font-medium text-primary"
+            >
+              {t('call_waiter')}
             </button>
           )}
         </section>

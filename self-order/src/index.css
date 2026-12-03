@@ -9,3 +9,10 @@
     @apply bg-background text-foreground;
   }
 }
+
+/* Patch 87 (ticket 139, owner 2026-12-03): the customer app's buttons in Reflowgo blue #3550D8. Here only:
+   packages/ui's theme.css is shared with the till. */
+:root {
+  --primary: 230 68% 53%;
+  --ring: 230 68% 53%;
+}
