@@ -27,6 +27,10 @@ export interface OrderingContext {
   // Patch 62: the site currency's symbol and side, sent by erp_restaurant ("30 DH" like the till).
   currency_symbol?: string | null
   symbol_on_right?: number
+  // Patch 88 (ticket 140): the restaurant's public logo and name, and the footer's Reflowgo logo, sent by erp_restaurant.
+  restaurant_logo?: string | null
+  restaurant_name?: string | null
+  powered_by_logo?: string | null
 }
 
 export interface MenuItem {

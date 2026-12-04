@@ -3892,6 +3892,70 @@ as for bill requests). The `.dark` theme is not overridden (the app does not use
 
 Patch file: `patches/87-qr-cancel-call-waiter-blue.patch`. Commit: 9fffeda7.
 
+### Patch 88 — QR ordering app: new phone screen (restaurant logo, menu cards with photos, cart sheet, Reflowgo footer)
+
+Owner 2026-12-03 / 2026-12-04, ticket 140 (workspace `tasks/140-qr-app-redesign.md`), drawn first in
+`docs/design/qr-ordering-app/` (01 to 04) and approved by the owner.
+
+Files touched: `self-order/src/layouts/MobileQRLayout.tsx` (layout redrawn, `DishCard` in the same file),
+`self-order/src/lib/api.ts` (`OrderingContext.restaurant_logo`, `restaurant_name`, `powered_by_logo`, optional),
+`self-order/src/i18n.tsx` (4 keys, en / fr / ar: `pickup_code_label`, `powered_by`, `close`, `view_cart`).
+
+What it does (phone layout only; kiosk and tablet layouts and `MenuGrid` / `CartPanel` unchanged):
+1. Header: the restaurant's logo (up to 160 x 44, name as text when there is no logo), the table or "Commande à
+   emporter" in blue, a segmented FR / ع / EN switch. Under it "Appeler un serveur" (table only) and "Recommencer".
+2. Categories (URY menu courses) as chips pinned at the top while scrolling, "Tout le menu" first; the menu in
+   sections with their title, two cards per row: photo 4:3 (a plate icon when there is none or images are off),
+   name, price. No "Ajouter" row: a round blue + over the photo's bottom end corner becomes a "− n +" pill in the
+   same place, so every card keeps one height; a tap on the card adds one; a card in the cart has a blue border.
+   A chip goes back to the top of the menu only when the page is below it, never above the order card.
+3. Cart: a bar at the bottom (bag, "N articles", total, "Commander"); a tap opens the cart as a sheet with − / + per
+   line, line totals, total and "Commander" (at most 85 % of the screen high, scrolls; a refusal is shown inside the
+   sheet). "Appeler un serveur" opens a sheet with the three reasons of Patch 87. Sheets close with Escape or a tap
+   outside, take the focus and give it back, and hold the page still. After a send the page goes back to the top,
+   where the request card (or the refusal) is.
+4. Requests waiting for the counter in amber with their lines and "Annuler", validated ones in green; the order so
+   far as a card with "Demander l'addition" filled blue; a pickup order shows its code large, "Payez au comptoir..."
+   and "Annuler ma commande".
+5. Footer "Propulsé par" + Reflowgo logo (linked to reflowgo.ma) when the server sends `powered_by_logo`.
+
+Changed from before: the header is no longer pinned (only the chips are), so the table name scrolls away; the
+place is the page's `h1`; "Dans le panier : n" is replaced by the pill.
+
+Sold-out dishes stay hidden as before (ticket 19: the QR app filters `disabled`); the mockup's "Épuisé" badge is not
+built.
+
+Why not in erp_restaurant alone: the screen is drawn by URY's customer app bundle. erp_restaurant side:
+`api/ury_compat.get_ordering_context` adds `restaurant_logo` (URY Restaurant `image`, public files only),
+`restaurant_name` (`custom_display_name`, else the name) and `powered_by_logo`
+(`/assets/erp_restaurant/images/reflowgo-logo.svg`). Without them (upstream server) the header falls back to the
+table alone and the footer is not shown.
+
+Risk profile: medium to high. `MobileQRLayout.tsx` is rewritten almost whole on top of Patches 62, 77 to 80 and 87: an
+upstream change to this file will not merge, redo it by hand from this entry. `useOrderingSession.ts` untouched.
+Needs the manual `cd apps/ury/self-order && yarn build`. A session resumed from a context stored before this
+version (Patch 80 resumes it even on a re-scan of the same code) shows no logo until that session ends (paid,
+cancelled, expired) or "Recommencer"; the same holds for a logo changed in Settings.
+
+Acceptance criteria and manual test (test-dev, Pro, QR ordering on, "Test ..." items):
+1. Scan a table code: logo, "Table N", language switch, "Appeler un serveur", categories, cards with photos.
+2. Tap + on a card: the pill "− 1 +" in the same place, card height unchanged, the bar shows 1 article and the total;
+   − back to 0 gives the round + again.
+3. Tap the bar: the cart sheet; − / + change lines and totals; "Commander" sends, the sheet closes, the request
+   card appears in amber.
+4. Chips: one category shows only its section; "Tout le menu" shows all; the chips stay at the top while scrolling.
+5. "Appeler un serveur": the sheet with three reasons, then "Un serveur arrive".
+6. Pickup code: "Commande à emporter", no waiter button, code card after sending.
+7. Footer with the Reflowgo logo, opens reflowgo.ma.
+8. ar: everything mirrored, prices left to right; en.
+9. A site without a logo: the restaurant's name in the header.
+10. Regressions: Patch 87 steps 1, 3, 6 and 7 (cancel, pickup cancel, order after a cancel, 4 s reset); "Demander
+    l'addition"; Patch 77's busy-table notice; a send refused from the cart sheet shows its message in the sheet.
+11. A cart of 10 different dishes: the sheet scrolls, title and × reachable. 360 px phone with a wide logo in
+    pickup mode: the header fits.
+
+Patch file: `patches/88-qr-app-new-phone-screen.patch`. Commit: (pending).
+
 ## Build and deploy
 
 `pos/vite.config.ts` builds directly into `ury/public/pos` inside this

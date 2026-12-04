@@ -84,6 +84,11 @@ const en = {
   call_other: "Something else",
   waiter_called: "A waiter is on the way",
   call_failed: "The waiter could not be called. Please try again.",
+  // Patch 88 (ticket 140): the redrawn phone screen.
+  pickup_code_label: "Pickup code",
+  powered_by: "Powered by",
+  close: "Close",
+  view_cart: "View the cart",
 }
 type Key = keyof typeof en
 
@@ -159,6 +164,10 @@ const fr: Record<Key, string> = {
   call_other: "Autre chose",
   waiter_called: "Un serveur arrive",
   call_failed: "Le serveur n'a pas pu être appelé. Réessayez.",
+  pickup_code_label: "Code de retrait",
+  powered_by: "Propulsé par",
+  close: "Fermer",
+  view_cart: "Voir le panier",
 }
 
 const ar: Record<Key, string> = {
@@ -233,6 +242,10 @@ const ar: Record<Key, string> = {
   call_other: "شيء آخر",
   waiter_called: "النادل في الطريق",
   call_failed: "تعذّر طلب النادل. حاولوا مرة أخرى.",
+  pickup_code_label: "رمز الاستلام",
+  powered_by: "مدعوم من",
+  close: "إغلاق",
+  view_cart: "عرض السلة",
 }
 
 const MESSAGES: Record<Lang, Record<Key, string>> = { en, fr, ar }
