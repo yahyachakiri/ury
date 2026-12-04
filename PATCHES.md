@@ -4025,7 +4025,7 @@ Acceptance criteria and manual test (test-cours, Pro, loyalty on in Points mode,
 10. Essentiel, or loyalty off: no banner, no bar, endpoints refused.
 11. Regressions of Patches 87 and 88: send from the cart sheet, a refusal shown in the sheet, waiter sheet, cancel.
 
-Patch file: `patches/89-qr-app-loyalty-card.patch`. Commit: (to fill).
+Patch file: `patches/89-qr-app-loyalty-card.patch`. Commit: 2f674cda.
 
 ## Build and deploy
 

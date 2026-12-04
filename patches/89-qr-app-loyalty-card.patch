@@ -1,0 +1,1100 @@
+diff --git a/self-order/src/components/QrLoyalty.tsx b/self-order/src/components/QrLoyalty.tsx
+new file mode 100644
+index 00000000..2176c9b0
+--- /dev/null
++++ b/self-order/src/components/QrLoyalty.tsx
+@@ -0,0 +1,629 @@
++// Patch 89 (ticket 141): loyalty card from the phone QR menu, drawn in docs/design/qr-ordering-app (05 to 06c).
++// A banner under the categories (never dismissed), a bar over the cart while browsing, a sheet with
++// "Nouvelle carte" / "J'ai déjà une carte", and the offer in "Commande envoyée". The server decides everything
++// (erp_restaurant qr_loyalty): the lookup never answers a name, balance or code, and the order line never
++// names the customer.
++import { useState, type FormEvent, type ReactNode } from 'react'
++import { CircleAlert, CircleCheck, Download, Gift, X } from 'lucide-react'
++import {
++  loyaltyDetach,
++  loyaltyLookup,
++  loyaltySignup,
++  type LoyaltyOffer,
++  type LoyaltyOrderState,
++  type LoyaltySignupResult,
++} from '../lib/api'
++import { parseFrappeError } from '@ury/core'
++import { useI18n } from '../i18n'
++
++/** The gain strings isolate their number ("+10") themselves, so the noun stays in the text's own order. */
++const Gain = ({ children }: { children: ReactNode }) => <bdi className="font-semibold">{children}</bdi>
++
++export function LoyaltyBanner({
++  offer,
++  attached,
++  gain,
++  hasOrder,
++  onOpen,
++}: {
++  offer: LoyaltyOffer
++  attached: boolean
++  gain: string | null
++  hasOrder: boolean
++  onOpen: () => void
++}) {
++  const { t } = useI18n()
++  if (attached) {
++    return (
++      <p role="status" className="flex items-center gap-2 rounded-xl bg-green-50 px-3 py-2.5 text-sm text-green-800">
++        <Gift className="h-[18px] w-[18px] shrink-0" aria-hidden />
++        <span>
++          {t('loyalty_added')}
++          {offer.mode === 'stamps' ? (
++            <>
++              {' · '}
++              <Gain>{t('loyalty_stamp')}</Gain> {t('loyalty_at_counter')}
++            </>
++          ) : (
++            gain && (
++              <>
++                {' · '}
++                <Gain>{gain}</Gain> {t('loyalty_at_payment')}
++              </>
++            )
++          )}
++        </span>
++      </p>
++    )
++  }
++  return (
++    <div className="flex items-center gap-3 rounded-xl bg-primary/10 px-3 py-2.5">
++      <Gift className="h-[18px] w-[18px] shrink-0 text-primary" aria-hidden />
++      <p className="flex-1 text-sm font-medium">
++        {hasOrder
++          ? t('loyalty_banner_after')
++          : offer.mode === 'stamps'
++            ? t('loyalty_banner_stamps')
++            : t('loyalty_banner')}
++      </p>
++      <button
++        type="button"
++        onClick={onOpen}
++        className="shrink-0 rounded-lg bg-primary px-3 py-2 text-sm font-medium text-primary-foreground"
++      >
++        {t('loyalty_join')}
++      </button>
++    </div>
++  )
++}
++
++/** Over the cart bar while browsing (06a): the live gain of the cart and "Ajouter ma carte". */
++export function LoyaltyBar({ offer, gain, onOpen }: { offer: LoyaltyOffer; gain: string | null; onOpen: () => void }) {
++  const { t } = useI18n()
++  return (
++    <div className="border-b bg-primary/10">
++      <div className="mx-auto flex max-w-[480px] items-center gap-2 px-4 py-2">
++        <Gift className="h-[18px] w-[18px] shrink-0 text-primary" aria-hidden />
++        <p className="flex-1 text-sm">
++          {gain ? (
++            <>
++              {t('loyalty_bar_before')} <bdi className="font-semibold text-primary">{gain}</bdi>{' '}
++              {t('loyalty_bar_after')}
++            </>
++          ) : offer.mode === 'stamps' ? (
++            t('loyalty_banner_stamps')
++          ) : (
++            t('loyalty_banner')
++          )}
++        </p>
++        <button
++          type="button"
++          onClick={onOpen}
++          className="shrink-0 rounded-lg bg-primary px-3 py-1.5 text-sm font-medium text-primary-foreground"
++        >
++          {t('loyalty_add_card')}
++        </button>
++      </div>
++    </div>
++  )
++}
++
++function SheetHead({ title, onClose }: { title: string; onClose: () => void }) {
++  const { t } = useI18n()
++  return (
++    <div className="mb-3 flex items-center justify-between gap-2">
++      <h2 id="sheet-title" className="text-lg font-semibold">
++        {title}
++      </h2>
++      <button type="button" onClick={onClose} aria-label={t('close')} className="rounded-md p-1 text-muted-foreground">
++        <X className="h-5 w-5" aria-hidden />
++      </button>
++    </div>
++  )
++}
++
++/** "Commande envoyée" with the card offer (06c). */
++export function SentSheet({
++  offer,
++  gain,
++  isPickup,
++  onCreate,
++  onHaveCard,
++  onClose,
++}: {
++  offer: LoyaltyOffer
++  gain: string | null
++  isPickup: boolean
++  onCreate: () => void
++  onHaveCard: () => void
++  onClose: () => void
++}) {
++  const { t } = useI18n()
++  return (
++    <>
++      <div className="mb-1 flex items-center gap-2">
++        <CircleCheck className="h-5 w-5 text-green-700" aria-hidden />
++        <h2 id="sheet-title" className="text-lg font-semibold">
++          {t('sent_title')}
++        </h2>
++      </div>
++      <p className="mb-4 text-sm text-muted-foreground">{isPickup ? t('pay_first') : t('sent_counter')}</p>
++      <div className="flex items-center gap-3 rounded-xl bg-primary/10 p-4">
++        <span className="flex h-12 w-12 shrink-0 items-center justify-center rounded-full bg-background text-primary">
++          <Gift className="h-6 w-6" aria-hidden />
++        </span>
++        <div>
++          {(gain || offer.mode === 'stamps') && (
++            <p className="text-2xl font-bold text-primary">
++              <bdi>{gain ?? t('loyalty_stamp')}</bdi>
++            </p>
++          )}
++          <p className="text-sm">{offer.mode === 'stamps' ? t('loyalty_offer_stamps') : t('loyalty_offer')}</p>
++        </div>
++      </div>
++      <button
++        type="button"
++        onClick={onCreate}
++        className="mt-4 w-full rounded-lg bg-primary py-3 font-semibold text-primary-foreground"
++      >
++        {t('loyalty_create')}
++      </button>
++      <button
++        type="button"
++        onClick={onHaveCard}
++        className="mt-2 w-full rounded-lg border border-primary py-3 font-semibold text-primary"
++      >
++        {t('loyalty_tab_have')}
++      </button>
++      <button type="button" onClick={onClose} className="mt-2 w-full py-2 text-sm text-muted-foreground">
++        {t('loyalty_later')}
++      </button>
++    </>
++  )
++}
++
++type Tab = 'new' | 'have'
++type View =
++  | { kind: 'form' }
++  | { kind: 'created'; result: LoyaltySignupResult }
++  | { kind: 'exists' }
++  | { kind: 'attached'; order?: LoyaltyOrderState }
++  | { kind: 'not_found' }
++  | { kind: 'ask_till' }
++  | { kind: 'too_many' }
++
++const PRIVACY = (lang: string) => `https://reflowgo.ma/${lang}/policy#loyalty`
++
++/** "•• •• •• 56 78": only the last four digits the customer typed. */
++function masked(phone: string) {
++  const digits = phone.replace(/\D/g, '')
++  return `•• •• •• ${digits.slice(-4, -2)} ${digits.slice(-2)}`
++}
++
++async function downloadCard(qr: string) {
++  // The QR as a PNG file, white margin included in the SVG. Where a download cannot run (in-app browsers),
++  // the caller opens the image instead so it can be kept from there.
++  const image = new Image()
++  image.src = qr
++  await image.decode()
++  const canvas = document.createElement('canvas')
++  canvas.width = canvas.height = 600
++  const ctx = canvas.getContext('2d')
++  if (!ctx) return
++  ctx.fillStyle = '#ffffff'
++  ctx.fillRect(0, 0, 600, 600)
++  ctx.drawImage(image, 0, 0, 600, 600)
++  const link = document.createElement('a')
++  link.href = canvas.toDataURL('image/png')
++  link.download = 'carte-fidelite.png'
++  link.click()
++}
++
++export function LoyaltySheet({
++  session,
++  offer,
++  gain,
++  initialTab,
++  restaurantLogo,
++  restaurantName,
++  onAttached,
++  onDetached,
++  onClose,
++}: {
++  session: string
++  offer: LoyaltyOffer
++  gain: string | null
++  initialTab: Tab
++  restaurantLogo?: string | null
++  restaurantName?: string | null
++  onAttached: () => void
++  onDetached: () => void
++  onClose: () => void
++}) {
++  const { t, lang } = useI18n()
++  const [tab, setTab] = useState<Tab>(initialTab)
++  const [view, setView] = useState<View>({ kind: 'form' })
++  const [name, setName] = useState('')
++  const [phone, setPhone] = useState('')
++  const [consent, setConsent] = useState(false)
++  const [busy, setBusy] = useState(false)
++  const [fieldError, setFieldError] = useState<string | null>(null)
++  const [failed, setFailed] = useState<string | null>(null)
++
++  async function run(action: () => Promise<void>) {
++    setBusy(true)
++    setFailed(null)
++    setFieldError(null)
++    try {
++      await action()
++    } catch (err) {
++      // Frappe's rate_limit answers 429: the same "too many tries" screen as the server's own limits.
++      if ((err as { httpStatus?: number } | null)?.httpStatus === 429) setView({ kind: 'too_many' })
++      else setFailed(parseFrappeError(err, t('loyalty_failed')))
++    } finally {
++      setBusy(false)
++    }
++  }
++
++  const invalid = (field?: string) =>
++    setFieldError(field === 'full_name' ? 'full_name' : field === 'consent' ? 'consent' : 'phone')
++
++  // A phone number is at least 9 digits (06 12 34 56 78, +212 6...). Checked here too so an empty tap does not use
++  // one of the hourly tries.
++  const phoneOk = () => phone.replace(/\D/g, '').length >= 9
++
++  /** fromExists: the number was refused at signup as already known, so "not found" means the number belongs to a
++   * customer without an active card (a till customer, a company): the till can help, a new card cannot. */
++  const lookup = (fromExists = false) => {
++    if (!phoneOk()) return invalid('phone')
++    return run(async () => {
++      const result = await loyaltyLookup(session, phone)
++      if (result.status === 'attached') {
++        setView({ kind: 'attached', order: result.order })
++        if (result.order !== 'not_taken') onAttached()
++      } else if (result.status === 'invalid') invalid('phone')
++      else if (result.status === 'unavailable') setFailed(t('loyalty_unavailable'))
++      else if (result.status === 'not_found' && fromExists) setView({ kind: 'ask_till' })
++      else setView({ kind: result.status })
++    })
++  }
++
++  const signup = () => {
++    if (name.trim().length < 2) return invalid('full_name')
++    if (!phoneOk()) return invalid('phone')
++    if (!consent) return invalid('consent')
++    return run(async () => {
++      const result = await loyaltySignup(session, name, phone, consent)
++      if (result.status === 'created') {
++        setView({ kind: 'created', result })
++        if (result.order !== 'not_taken') onAttached()
++      } else if (result.status === 'invalid') invalid(result.field)
++      else if (result.status === 'unavailable') setFailed(t('loyalty_unavailable'))
++      else setView({ kind: result.status })
++    })
++  }
++
++  const change = () =>
++    run(async () => {
++      await loyaltyDetach(session)
++      onDetached()
++      setPhone('')
++      setTab('have')
++      setView({ kind: 'form' })
++    })
++
++  const submit = (event: FormEvent) => {
++    event.preventDefault()
++    if (!busy) void (tab === 'new' ? signup() : lookup())
++  }
++
++  const estimate =
++    offer.mode === 'stamps' ? t('loyalty_estimate_stamps') : gain ? t('loyalty_estimate', { gain }) : null
++  const brand = restaurantLogo ? (
++    <img src={restaurantLogo} alt={restaurantName || ''} className="h-9 w-auto max-w-[140px] rounded object-contain" />
++  ) : (
++    <span className="truncate font-semibold">{restaurantName}</span>
++  )
++  // The open order already has another customer (or could not be changed): the card is kept, the till adds it.
++  const orderBox = (order?: LoyaltyOrderState) =>
++    order === 'not_taken' ? warning(t('loyalty_not_on_order')) : estimateBox
++  const estimateBox = estimate && (
++    <p className="mt-3 flex items-start gap-2 rounded-xl bg-green-50 p-3 text-sm text-green-800">
++      <CircleCheck className="mt-0.5 h-4 w-4 shrink-0" aria-hidden />
++      <span>{estimate}</span>
++    </p>
++  )
++  const continueButton = (
++    <button
++      type="button"
++      onClick={onClose}
++      className="mt-3 w-full rounded-lg bg-primary py-3 font-semibold text-primary-foreground"
++    >
++      {t('loyalty_continue')}
++    </button>
++  )
++  const warning = (text: string) => (
++    <p role="alert" className="flex items-start gap-2 rounded-xl bg-amber-50 p-3 text-sm font-medium text-amber-800">
++      <CircleAlert className="mt-0.5 h-4 w-4 shrink-0" aria-hidden />
++      <span>{text}</span>
++    </p>
++  )
++  const secondary = 'mt-2 w-full rounded-lg border border-primary py-3 font-semibold text-primary disabled:opacity-50'
++  const primary = 'mt-3 w-full rounded-lg bg-primary py-3 font-semibold text-primary-foreground disabled:opacity-50'
++
++  if (view.kind === 'created') {
++    const { result } = view
++    return (
++      <>
++        <SheetHead
++          title={t('loyalty_welcome', {
++            name: (result.full_name || '').split(' ')[0],
++          })}
++          onClose={onClose}
++        />
++        <div className="rounded-xl border p-4">
++          <div className="flex items-center justify-between gap-3">
++            {brand}
++            <span className="text-xs text-muted-foreground">{t('loyalty_title')}</span>
++          </div>
++          <div className="mt-3 flex items-end justify-between gap-3">
++            <p className="min-w-0 truncate text-lg font-semibold">{result.full_name}</p>
++            {result.qr && <img src={result.qr} alt={t('loyalty_qr_alt')} className="h-28 w-28 shrink-0" />}
++          </div>
++        </div>
++        {orderBox(result.order)}
++        {result.google_wallet && (
++          <a href={result.google_wallet} target="_blank" rel="noopener" className="mt-3 block">
++            <img
++              src={`/assets/erp_restaurant/images/google-wallet/add-${lang}.svg`}
++              alt={t('loyalty_google_wallet')}
++              className="h-12 w-full object-contain"
++            />
++          </a>
++        )}
++        {result.qr && (
++          <button
++            type="button"
++            onClick={() => void downloadCard(result.qr!).catch(() => window.open(result.qr, '_blank'))}
++            className={`${secondary} flex items-center justify-center gap-2`}
++          >
++            <Download className="h-4 w-4" aria-hidden />
++            {t('loyalty_download')}
++          </button>
++        )}
++        {continueButton}
++      </>
++    )
++  }
++
++  if (view.kind === 'attached') {
++    return (
++      <>
++        <SheetHead title={t('loyalty_attached_title')} onClose={onClose} />
++        <div className="rounded-xl border p-4">
++          <div className="flex items-center justify-between gap-3">
++            {brand}
++            <span className="text-xs text-muted-foreground">{t('loyalty_title')}</span>
++          </div>
++          <div className="mt-3 flex items-center justify-between gap-3">
++            <div>
++              <p className="text-sm text-muted-foreground">{t('loyalty_found')}</p>
++              <p dir="ltr" className="text-lg font-semibold tabular-nums">
++                {masked(phone)}
++              </p>
++            </div>
++            <span className="flex h-10 w-10 items-center justify-center rounded-full bg-green-50 text-green-700">
++              <CircleCheck className="h-5 w-5" aria-hidden />
++            </span>
++          </div>
++        </div>
++        {orderBox(view.order)}
++        <p className="mt-2 text-center text-xs text-muted-foreground">{t('loyalty_private')}</p>
++        {continueButton}
++        <p className="mt-3 text-center text-sm text-muted-foreground">
++          {t('loyalty_not_you')}{' '}
++          <button
++            type="button"
++            onClick={() => void change()}
++            disabled={busy}
++            className="font-medium text-primary underline-offset-2 hover:underline"
++          >
++            {t('loyalty_change')}
++          </button>
++        </p>
++        {failed && (
++          <p role="alert" className="mt-2 text-sm text-destructive">
++            {failed}
++          </p>
++        )}
++      </>
++    )
++  }
++
++  if (view.kind === 'exists') {
++    return (
++      <>
++        <SheetHead title={t('loyalty_title')} onClose={onClose} />
++        {warning(t('loyalty_exists'))}
++        <p className="mt-3 text-sm text-muted-foreground">{t('loyalty_exists_hint')}</p>
++        <button type="button" disabled={busy} onClick={() => void lookup(true)} className={primary}>
++          {t('loyalty_add_this')}
++        </button>
++        <button type="button" onClick={() => setView({ kind: 'form' })} className={secondary}>
++          {t('loyalty_other_number')}
++        </button>
++        <p className="mt-3 text-center text-xs text-muted-foreground">{t('loyalty_private')}</p>
++        {failed && (
++          <p role="alert" className="mt-2 text-sm text-destructive">
++            {failed}
++          </p>
++        )}
++      </>
++    )
++  }
++
++  if (view.kind === 'not_found') {
++    return (
++      <>
++        <SheetHead title={t('loyalty_title')} onClose={onClose} />
++        {warning(t('loyalty_not_found', { phone: `\u2066${phone.trim()}\u2069` }))}
++        <p className="mt-3 text-sm text-muted-foreground">{t('loyalty_not_found_hint')}</p>
++        <button
++          type="button"
++          onClick={() => {
++            setTab('new')
++            setView({ kind: 'form' })
++          }}
++          className={primary}
++        >
++          {t('loyalty_create_with')}
++        </button>
++        <button type="button" onClick={() => setView({ kind: 'form' })} className={secondary}>
++          {t('loyalty_fix_number')}
++        </button>
++      </>
++    )
++  }
++
++  if (view.kind === 'ask_till') {
++    return (
++      <>
++        <SheetHead title={t('loyalty_title')} onClose={onClose} />
++        {warning(t('loyalty_ask_till'))}
++        {continueButton}
++      </>
++    )
++  }
++
++  if (view.kind === 'too_many') {
++    return (
++      <>
++        <SheetHead title={t('loyalty_title')} onClose={onClose} />
++        {warning(t('loyalty_too_many'))}
++        {continueButton}
++      </>
++    )
++  }
++
++  const input =
++    'mt-1 w-full rounded-lg border px-3 py-3 text-base outline-none focus:border-primary focus:ring-1 focus:ring-primary'
++  const fieldMessage = (
++    field: string,
++    key: 'loyalty_invalid_name' | 'loyalty_invalid_phone' | 'loyalty_invalid_consent',
++  ) =>
++    fieldError === field && (
++      <p role="alert" className="mt-1 text-sm text-destructive">
++        {t(key)}
++      </p>
++    )
++
++  return (
++    <>
++      <SheetHead title={t('loyalty_title')} onClose={onClose} />
++      <div role="tablist" className="mb-3 grid grid-cols-2 rounded-lg bg-muted p-1">
++        {(['new', 'have'] as const).map((key) => (
++          <button
++            key={key}
++            type="button"
++            role="tab"
++            aria-selected={tab === key}
++            onClick={() => {
++              setTab(key)
++              setFieldError(null)
++              setFailed(null)
++            }}
++            className={`rounded-md px-2 py-2 text-sm font-medium ${
++              tab === key ? 'bg-background text-foreground shadow-sm' : 'text-muted-foreground'
++            }`}
++          >
++            {key === 'new' ? t('loyalty_tab_new') : t('loyalty_tab_have')}
++          </button>
++        ))}
++      </div>
++      <form onSubmit={submit} noValidate>
++        {tab === 'new' ? (
++          <>
++            <p className="mb-3 text-sm text-muted-foreground">
++              {offer.mode === 'stamps' ? t('loyalty_new_intro_stamps') : t('loyalty_new_intro')}
++            </p>
++            <label className="block text-sm font-medium">
++              {t('loyalty_name')}
++              <input
++                className={input}
++                value={name}
++                onChange={(event) => setName(event.target.value)}
++                autoComplete="name"
++                maxLength={60}
++                aria-invalid={fieldError === 'full_name'}
++              />
++            </label>
++            {fieldMessage('full_name', 'loyalty_invalid_name')}
++            <label className="mt-3 block text-sm font-medium">
++              {t('loyalty_phone')}
++              <input
++                className={input}
++                value={phone}
++                onChange={(event) => setPhone(event.target.value)}
++                type="tel"
++                inputMode="tel"
++                autoComplete="tel"
++                dir="ltr"
++                placeholder="06 12 34 56 78"
++                aria-invalid={fieldError === 'phone'}
++              />
++            </label>
++            {fieldMessage('phone', 'loyalty_invalid_phone')}
++            <label className="mt-3 flex items-start gap-2 text-sm text-muted-foreground">
++              <input
++                type="checkbox"
++                checked={consent}
++                onChange={(event) => setConsent(event.target.checked)}
++                className="mt-0.5 h-5 w-5 shrink-0 accent-[hsl(var(--primary))]"
++                aria-invalid={fieldError === 'consent'}
++              />
++              <span>
++                {t('loyalty_consent')}{' '}
++                <a href={PRIVACY(lang)} target="_blank" rel="noopener" className="text-primary underline">
++                  {t('loyalty_privacy')}
++                </a>
++                .
++              </span>
++            </label>
++            {fieldMessage('consent', 'loyalty_invalid_consent')}
++            <button type="submit" disabled={busy} className={primary}>
++              {busy ? t('loyalty_creating') : t('loyalty_create')}
++            </button>
++          </>
++        ) : (
++          <>
++            <p className="mb-3 text-sm text-muted-foreground">{t('loyalty_have_intro')}</p>
++            <label className="block text-sm font-medium">
++              {t('loyalty_card_phone')}
++              <input
++                className={input}
++                value={phone}
++                onChange={(event) => setPhone(event.target.value)}
++                type="tel"
++                inputMode="tel"
++                autoComplete="tel"
++                dir="ltr"
++                placeholder="06 12 34 56 78"
++                aria-invalid={fieldError === 'phone'}
++              />
++            </label>
++            {fieldMessage('phone', 'loyalty_invalid_phone')}
++            <button type="submit" disabled={busy} className={primary}>
++              {t('loyalty_attach')}
++            </button>
++            <p className="mt-3 text-center text-xs text-muted-foreground">{t('loyalty_show_at_counter')}</p>
++          </>
++        )}
++        {failed && (
++          <p role="alert" className="mt-2 text-sm text-destructive">
++            {failed}
++          </p>
++        )}
++      </form>
++    </>
++  )
++}
+diff --git a/self-order/src/i18n.tsx b/self-order/src/i18n.tsx
+index fdce9aa7..b36f7221 100644
+--- a/self-order/src/i18n.tsx
++++ b/self-order/src/i18n.tsx
+@@ -89,6 +89,68 @@ const en = {
+   powered_by: "Powered by",
+   close: "Close",
+   view_cart: "View the cart",
++  // Patch 89 (ticket 141): loyalty card from the QR menu.
++  loyalty_title: "Loyalty card",
++  loyalty_banner: "Earn points with this order",
++  loyalty_banner_stamps: "Get a stamp with this order",
++  loyalty_banner_after: "Add this order to a loyalty card",
++  loyalty_join: "Join",
++  loyalty_added: "Loyalty card added",
++  loyalty_at_payment: "at payment",
++  loyalty_at_counter: "from the cashier",
++  loyalty_points: "\u2066+{n}\u2069 points",
++  loyalty_point_one: "\u2066+1\u2069 point",
++  loyalty_stamp: "\u2066+1\u2069 stamp",
++  loyalty_bar_before: "Earn",
++  loyalty_bar_after: "with this order",
++  loyalty_add_card: "Add my card",
++  loyalty_tab_new: "New card",
++  loyalty_tab_have: "I already have a card",
++  loyalty_new_intro: "Create your card in a few seconds: this order already earns you points.",
++  loyalty_new_intro_stamps: "Create your card in a few seconds: this order already counts.",
++  loyalty_name: "First and last name",
++  loyalty_phone: "Phone",
++  loyalty_consent: "I agree that the restaurant stores my name and number for the loyalty program, under the",
++  loyalty_privacy: "privacy policy",
++  loyalty_create: "Create my card",
++  loyalty_creating: "Creating…",
++  loyalty_welcome: "Welcome, {name}!",
++  loyalty_estimate: "This order will earn you about {gain} at payment.",
++  loyalty_estimate_stamps: "Show your card to the cashier: they add your stamp.",
++  loyalty_google_wallet: "Add to Google Wallet",
++  loyalty_download: "Download the card",
++  loyalty_continue: "Continue my order",
++  loyalty_exists: "This number already has a loyalty card.",
++  loyalty_exists_hint: "Add it to this order: it will count on your card at payment.",
++  loyalty_add_this: "Add this card to my order",
++  loyalty_other_number: "Try another number",
++  loyalty_private: "The card's name and balance are not shown here.",
++  loyalty_have_intro: "Enter your card's phone number: this order will count on your card.",
++  loyalty_card_phone: "Card's phone number",
++  loyalty_attach: "Add my card to the order",
++  loyalty_show_at_counter: "You can also show your card at the counter before paying.",
++  loyalty_attached_title: "Card added",
++  loyalty_found: "Card found",
++  loyalty_not_you: "Not your number?",
++  loyalty_change: "Change",
++  loyalty_not_found: "No card with the number {phone}.",
++  loyalty_not_found_hint: "Check the number, or create your card now.",
++  loyalty_create_with: "Create my card with this number",
++  loyalty_fix_number: "Fix the number",
++  loyalty_too_many: "Too many tries. Try again in an hour, or show your card at the counter.",
++  loyalty_invalid_name: "Enter your first and last name (letters only).",
++  loyalty_invalid_phone: "Enter a valid phone number.",
++  loyalty_invalid_consent: "Please accept to create your card.",
++  loyalty_unavailable: "The loyalty card is not available right now.",
++  loyalty_failed: "Something went wrong. Please try again.",
++  loyalty_not_on_order: "Your card is saved. For this order, show it at the till before paying.",
++  loyalty_qr_alt: "QR code of your loyalty card",
++  loyalty_ask_till: "This number cannot be added here. Show your card or give your number at the till before paying.",
++  loyalty_later: "Later",
++  loyalty_offer: "to earn with this order, with your loyalty card.",
++  loyalty_offer_stamps: "for this order, with your loyalty card: the cashier adds it.",
++  sent_title: "Order sent",
++  sent_counter: "The counter confirms it in a moment.",
+ }
+ type Key = keyof typeof en
+ 
+@@ -168,6 +230,68 @@ const fr: Record<Key, string> = {
+   powered_by: "Propulsé par",
+   close: "Fermer",
+   view_cart: "Voir le panier",
++  // Patch 89 (ticket 141): loyalty card from the QR menu.
++  loyalty_title: "Carte de fidélité",
++  loyalty_banner: "Gagnez des points avec cette commande",
++  loyalty_banner_stamps: "Recevez un tampon avec cette commande",
++  loyalty_banner_after: "Ajoutez cette commande à une carte de fidélité",
++  loyalty_join: "Rejoindre",
++  loyalty_added: "Carte de fidélité ajoutée",
++  loyalty_at_payment: "au paiement",
++  loyalty_at_counter: "par le caissier",
++  loyalty_points: "\u2066+{n}\u2069 points",
++  loyalty_point_one: "\u2066+1\u2069 point",
++  loyalty_stamp: "\u2066+1\u2069 tampon",
++  loyalty_bar_before: "Gagnez",
++  loyalty_bar_after: "avec cette commande",
++  loyalty_add_card: "Ajouter ma carte",
++  loyalty_tab_new: "Nouvelle carte",
++  loyalty_tab_have: "J'ai déjà une carte",
++  loyalty_new_intro: "Créez votre carte en quelques secondes : cette commande vous rapporte déjà des points.",
++  loyalty_new_intro_stamps: "Créez votre carte en quelques secondes : cette commande compte déjà.",
++  loyalty_name: "Prénom et nom",
++  loyalty_phone: "Téléphone",
++  loyalty_consent: "J'accepte que le restaurant enregistre mon nom et mon numéro pour le programme de fidélité, selon la",
++  loyalty_privacy: "politique de confidentialité",
++  loyalty_create: "Créer ma carte",
++  loyalty_creating: "Création…",
++  loyalty_welcome: "Bienvenue, {name} !",
++  loyalty_estimate: "Cette commande vous rapportera environ {gain} au paiement.",
++  loyalty_estimate_stamps: "Montrez votre carte au caissier : il ajoute votre tampon.",
++  loyalty_google_wallet: "Ajouter à Google Wallet",
++  loyalty_download: "Télécharger la carte",
++  loyalty_continue: "Continuer ma commande",
++  loyalty_exists: "Ce numéro a déjà une carte de fidélité.",
++  loyalty_exists_hint: "Ajoutez-la à cette commande : elle comptera sur votre carte au paiement.",
++  loyalty_add_this: "Ajouter cette carte à ma commande",
++  loyalty_other_number: "Essayer un autre numéro",
++  loyalty_private: "Le nom et le solde de la carte ne s'affichent pas ici.",
++  loyalty_have_intro: "Entrez le numéro de téléphone de votre carte : cette commande comptera sur votre carte.",
++  loyalty_card_phone: "Téléphone de la carte",
++  loyalty_attach: "Ajouter ma carte à la commande",
++  loyalty_show_at_counter: "Vous pouvez aussi montrer votre carte à la caisse avant de payer.",
++  loyalty_attached_title: "Carte ajoutée",
++  loyalty_found: "Carte trouvée",
++  loyalty_not_you: "Ce n'est pas votre numéro ?",
++  loyalty_change: "Changer",
++  loyalty_not_found: "Aucune carte avec le numéro {phone}.",
++  loyalty_not_found_hint: "Vérifiez le numéro, ou créez votre carte maintenant.",
++  loyalty_create_with: "Créer ma carte avec ce numéro",
++  loyalty_fix_number: "Corriger le numéro",
++  loyalty_too_many: "Trop d'essais. Réessayez dans une heure, ou montrez votre carte à la caisse.",
++  loyalty_invalid_name: "Entrez votre prénom et votre nom (lettres uniquement).",
++  loyalty_invalid_phone: "Entrez un numéro de téléphone valide.",
++  loyalty_invalid_consent: "Acceptez pour créer votre carte.",
++  loyalty_unavailable: "La carte de fidélité n'est pas disponible pour le moment.",
++  loyalty_failed: "Une erreur est survenue. Réessayez.",
++  loyalty_not_on_order: "Votre carte est enregistrée. Pour cette commande, montrez-la à la caisse avant de payer.",
++  loyalty_qr_alt: "QR code de votre carte de fidélité",
++  loyalty_ask_till: "Ce numéro ne peut pas être ajouté ici. Montrez votre carte ou donnez votre numéro à la caisse avant de payer.",
++  loyalty_later: "Plus tard",
++  loyalty_offer: "à gagner avec cette commande, grâce à votre carte de fidélité.",
++  loyalty_offer_stamps: "pour cette commande, grâce à votre carte de fidélité : le caissier l'ajoute.",
++  sent_title: "Commande envoyée",
++  sent_counter: "Le comptoir la valide dans un instant.",
+ }
+ 
+ const ar: Record<Key, string> = {
+@@ -246,6 +370,68 @@ const ar: Record<Key, string> = {
+   powered_by: "مدعوم من",
+   close: "إغلاق",
+   view_cart: "عرض السلة",
++  // Patch 89 (ticket 141): loyalty card from the QR menu.
++  loyalty_title: "بطاقة الوفاء",
++  loyalty_banner: "اربح نقاطًا مع هذا الطلب",
++  loyalty_banner_stamps: "احصل على طابع مع هذا الطلب",
++  loyalty_banner_after: "أضف هذا الطلب إلى بطاقة وفاء",
++  loyalty_join: "انضم",
++  loyalty_added: "أُضيفت بطاقة الوفاء",
++  loyalty_at_payment: "عند الدفع",
++  loyalty_at_counter: "من الكاشير",
++  loyalty_points: "\u2066+{n}\u2069 نقاط",
++  loyalty_point_one: "\u2066+1\u2069 نقطة",
++  loyalty_stamp: "\u2066+1\u2069 طابع",
++  loyalty_bar_before: "اربح",
++  loyalty_bar_after: "مع هذا الطلب",
++  loyalty_add_card: "أضف بطاقتي",
++  loyalty_tab_new: "بطاقة جديدة",
++  loyalty_tab_have: "لدي بطاقة",
++  loyalty_new_intro: "أنشئ بطاقتك في ثوانٍ: هذا الطلب يمنحك نقاطًا من الآن.",
++  loyalty_new_intro_stamps: "أنشئ بطاقتك في ثوانٍ: هذا الطلب يُحتسب من الآن.",
++  loyalty_name: "الاسم الكامل",
++  loyalty_phone: "الهاتف",
++  loyalty_consent: "أوافق على أن يحتفظ المطعم باسمي ورقمي لبرنامج الوفاء، وفق",
++  loyalty_privacy: "سياسة الخصوصية",
++  loyalty_create: "أنشئ بطاقتي",
++  loyalty_creating: "جارٍ الإنشاء…",
++  loyalty_welcome: "مرحبًا، {name}!",
++  loyalty_estimate: "سيمنحك هذا الطلب حوالي {gain} عند الدفع.",
++  loyalty_estimate_stamps: "أظهر بطاقتك للكاشير ليضيف طابعك.",
++  loyalty_google_wallet: "أضف إلى Google Wallet",
++  loyalty_download: "تنزيل البطاقة",
++  loyalty_continue: "متابعة طلبي",
++  loyalty_exists: "هذا الرقم لديه بطاقة وفاء بالفعل.",
++  loyalty_exists_hint: "أضفها إلى هذا الطلب لتُحتسب في بطاقتك عند الدفع.",
++  loyalty_add_this: "أضف هذه البطاقة إلى طلبي",
++  loyalty_other_number: "جرّب رقمًا آخر",
++  loyalty_private: "لا يظهر هنا اسم البطاقة ولا رصيدها.",
++  loyalty_have_intro: "أدخل رقم هاتف بطاقتك ليُحتسب هذا الطلب في بطاقتك.",
++  loyalty_card_phone: "هاتف البطاقة",
++  loyalty_attach: "أضف بطاقتي إلى الطلب",
++  loyalty_show_at_counter: "يمكنك أيضًا إظهار بطاقتك عند الدفع.",
++  loyalty_attached_title: "أُضيفت البطاقة",
++  loyalty_found: "تم العثور على البطاقة",
++  loyalty_not_you: "ليس رقمك؟",
++  loyalty_change: "تغيير",
++  loyalty_not_found: "لا توجد بطاقة بالرقم {phone}.",
++  loyalty_not_found_hint: "تحقق من الرقم، أو أنشئ بطاقتك الآن.",
++  loyalty_create_with: "أنشئ بطاقتي بهذا الرقم",
++  loyalty_fix_number: "صحّح الرقم",
++  loyalty_too_many: "محاولات كثيرة. أعد المحاولة بعد ساعة، أو أظهر بطاقتك عند الدفع.",
++  loyalty_invalid_name: "أدخل اسمك الكامل (حروف فقط).",
++  loyalty_invalid_phone: "أدخل رقم هاتف صحيحًا.",
++  loyalty_invalid_consent: "يُرجى الموافقة لإنشاء بطاقتك.",
++  loyalty_unavailable: "بطاقة الوفاء غير متاحة حاليًا.",
++  loyalty_failed: "حدث خطأ. أعد المحاولة.",
++  loyalty_not_on_order: "تم حفظ بطاقتك. لهذا الطلب، أظهرها للكاشير قبل الدفع.",
++  loyalty_qr_alt: "رمز QR لبطاقة الوفاء",
++  loyalty_ask_till: "لا يمكن إضافة هذا الرقم هنا. أظهر بطاقتك أو أعطِ رقمك للكاشير قبل الدفع.",
++  loyalty_later: "لاحقًا",
++  loyalty_offer: "تكسبها مع هذا الطلب بفضل بطاقة الوفاء.",
++  loyalty_offer_stamps: "لهذا الطلب بفضل بطاقة الوفاء: يضيفه الكاشير.",
++  sent_title: "تم إرسال الطلب",
++  sent_counter: "سيؤكده الكاشير بعد لحظات.",
+ }
+ 
+ const MESSAGES: Record<Lang, Record<Key, string>> = { en, fr, ar }
+diff --git a/self-order/src/layouts/MobileQRLayout.tsx b/self-order/src/layouts/MobileQRLayout.tsx
+index dfbe544c..7abead01 100644
+--- a/self-order/src/layouts/MobileQRLayout.tsx
++++ b/self-order/src/layouts/MobileQRLayout.tsx
+@@ -18,7 +18,9 @@ import {
+   Utensils,
+   X,
+ } from 'lucide-react'
++import { LoyaltyBanner, LoyaltyBar, LoyaltySheet, SentSheet } from '../components/QrLoyalty'
+ import { useOrderingSession } from '../hooks/useOrderingSession'
++import { loyaltyGain } from '../lib/loyalty'
+ import type { CallReason, MenuItem, OrderingContext } from '../lib/api'
+ import { LANGS, useI18n } from '../i18n'
+ 
+@@ -62,8 +64,14 @@ function MobileQRLayout({ initialContext }: LayoutProps) {
+   const { t, items, lang, setLang } = useI18n()
+   // Patch 87 (ticket 139): a cancel needs a second tap ("order" = the pickup order, else a request name).
+   const [confirming, setConfirming] = useState<string | null>(null)
+-  const [sheet, setSheet] = useState<'cart' | 'waiter' | null>(null)
++  const [sheet, setSheet] = useState<'cart' | 'waiter' | 'loyalty' | 'sent' | null>(null)
+   const [category, setCategory] = useState(ALL)
++  // Patch 89 (ticket 141): the loyalty sheet's first tab, and this session's card as the customer last changed it
++  // (the order reload then confirms it).
++  const [loyaltyTab, setLoyaltyTab] = useState<'new' | 'have'>('new')
++  const [attachedHere, setAttachedHere] = useState<{ session: string; value: boolean } | null>(null)
++  const sentTotal = useRef(0)
++  const offered = useRef<string | null>(null)
+ 
+   const categories = useMemo(() => {
+     const seen = new Map<string, string>()
+@@ -85,13 +93,25 @@ function MobileQRLayout({ initialContext }: LayoutProps) {
+   // After a send, the request card (or a refusal) is at the top of the page: show it. A refusal also
+   // closes the cart sheet, whose overlay would hide the message.
+   const wasSubmitting = useRef(false)
++  const offer = context?.loyalty ?? null
++  const attached =
++    attachedHere && attachedHere.session === context?.session ? attachedHere.value : !!order?.loyalty_attached
+   useEffect(() => {
++    if (submitting && !wasSubmitting.current) sentTotal.current = cartTotal
+     if (wasSubmitting.current && !submitting && (cartCount === 0 || error)) {
+-      setSheet(null)
++      // Patch 89: a sent order without a card gets the card offer once per session (06c).
++      const offerCard = !error && !!offer && !attached && !!context && offered.current !== context.session
++      if (offerCard && context) offered.current = context.session
++      setSheet(offerCard ? 'sent' : null)
+       window.scrollTo({ top: 0, behavior: 'smooth' })
+     }
+     wasSubmitting.current = submitting
+-  }, [submitting, cartCount, error])
++  }, [submitting, cartCount, error, cartTotal, offer, attached, context])
++
++  function openLoyalty(tab: 'new' | 'have') {
++    setLoyaltyTab(tab)
++    setSheet('loyalty')
++  }
+ 
+   // A sheet: Escape closes it, the page behind does not scroll, focus goes into it and back after.
+   const sheetRef = useRef<HTMLDivElement>(null)
+@@ -161,9 +181,17 @@ function MobileQRLayout({ initialContext }: LayoutProps) {
+     .map((cat) => ({ ...cat, items: menu.filter((item) => (item.course ?? '') === cat.key) }))
+ 
+   const place = isPickup ? t('order_for_pickup') : context?.table ? t('table', { table: context.table }) : t('order')
++  // Patch 89: no offer once the order is paid or closed (a card added then would earn nothing).
++  const showLoyalty = !!offer && !orderCancelled && !order?.session_closed
++  const showLoyaltyBar = showLoyalty && !attached && cartCount > 0
++  const orderTotal = order?.grand_total ?? 0
+ 
+   return (
+-    <div className={`mx-auto min-h-screen max-w-[480px] bg-background ${cartCount > 0 ? 'pb-28' : 'pb-4'}`}>
++    <div
++      className={`mx-auto min-h-screen max-w-[480px] bg-background ${
++        showLoyaltyBar ? 'pb-40' : cartCount > 0 ? 'pb-28' : 'pb-4'
++      }`}
++    >
+       <header className="flex items-center justify-between gap-3 px-4 pt-3">
+         {/* The place sits under the logo or the restaurant's name (owner 2026-12-04). */}
+         <div className="flex min-w-0 flex-col items-start gap-1">
+@@ -424,6 +452,18 @@ function MobileQRLayout({ initialContext }: LayoutProps) {
+       )}
+ 
+       <main className="px-4">
++        {/* Patch 89: the card offer, never dismissed (owner); once added, the line that says so. */}
++        {showLoyalty && offer && (
++          <div className="mt-4">
++            <LoyaltyBanner
++              offer={offer}
++              attached={attached}
++              gain={loyaltyGain(offer, orderTotal + cartTotal, t)}
++              hasOrder={!!order && order.items.length > 0 && cartCount === 0}
++              onOpen={() => openLoyalty('new')}
++            />
++          </div>
++        )}
+         {sections.map((section) => (
+           <section key={section.key} className="mt-4">
+             {categories.length > 1 && <h2 className="mb-3 text-lg font-semibold">{section.label}</h2>}
+@@ -454,6 +494,9 @@ function MobileQRLayout({ initialContext }: LayoutProps) {
+ 
+       {cartCount > 0 && (
+         <div className="fixed inset-x-0 bottom-0 z-20 border-t bg-background">
++          {showLoyaltyBar && offer && (
++            <LoyaltyBar offer={offer} gain={loyaltyGain(offer, cartTotal, t)} onOpen={() => openLoyalty('new')} />
++          )}
+           <div className="mx-auto flex max-w-[480px] items-center justify-between gap-3 px-4 pt-3 pb-[max(0.75rem,env(safe-area-inset-bottom))]">
+             <button
+               type="button"
+@@ -486,7 +529,11 @@ function MobileQRLayout({ initialContext }: LayoutProps) {
+       )}
+ 
+       {sheet && (
+-        <div className="fixed inset-0 z-30 flex items-end justify-center bg-black/40" onClick={() => setSheet(null)}>
++        <div
++          className="fixed inset-0 z-30 flex items-end justify-center bg-black/40"
++          // Patch 89: a tap beside the card sheet does not close it (a new card's QR is shown once).
++          onClick={() => sheet !== 'loyalty' && setSheet(null)}
++        >
+           <div
+             ref={sheetRef}
+             tabIndex={-1}
+@@ -497,6 +544,29 @@ function MobileQRLayout({ initialContext }: LayoutProps) {
+             onClick={(event) => event.stopPropagation()}
+           >
+             <div className="mx-auto mb-3 h-1 w-9 rounded-full bg-muted" aria-hidden />
++            {sheet === 'loyalty' && offer && context ? (
++              <LoyaltySheet
++                session={context.session}
++                offer={offer}
++                gain={loyaltyGain(offer, orderTotal + cartTotal || sentTotal.current, t)}
++                initialTab={loyaltyTab}
++                restaurantLogo={context.restaurant_logo}
++                restaurantName={context.restaurant_name}
++                onAttached={() => setAttachedHere({ session: context.session, value: true })}
++                onDetached={() => setAttachedHere({ session: context.session, value: false })}
++                onClose={() => setSheet(null)}
++              />
++            ) : sheet === 'sent' && offer ? (
++              <SentSheet
++                offer={offer}
++                gain={loyaltyGain(offer, sentTotal.current, t)}
++                isPickup={isPickup}
++                onCreate={() => openLoyalty('new')}
++                onHaveCard={() => openLoyalty('have')}
++                onClose={() => setSheet(null)}
++              />
++            ) : sheet === 'cart' || sheet === 'waiter' ? (
++              <>
+             <div className="mb-3 flex items-center justify-between">
+               <h2 id="sheet-title" className="text-lg font-semibold">
+                 {sheet === 'cart' ? t('cart') : t('call_why')}
+@@ -580,6 +650,8 @@ function MobileQRLayout({ initialContext }: LayoutProps) {
+                 })}
+               </div>
+             )}
++              </>
++            ) : null}
+           </div>
+         </div>
+       )}
+diff --git a/self-order/src/lib/api.ts b/self-order/src/lib/api.ts
+index 6b7711c9..11c70e86 100644
+--- a/self-order/src/lib/api.ts
++++ b/self-order/src/lib/api.ts
+@@ -31,8 +31,12 @@ export interface OrderingContext {
+   restaurant_logo?: string | null
+   restaurant_name?: string | null
+   powered_by_logo?: string | null
++  // Patch 89 (ticket 141): the loyalty card offered in this menu, sent by erp_restaurant; absent or null = not offered.
++  loyalty?: LoyaltyOffer | null
+ }
+ 
++export type LoyaltyOffer = { mode: 'points'; amount_per_point: number | null } | { mode: 'stamps' }
++
+ export interface MenuItem {
+   item: string
+   item_name: string
+@@ -77,6 +81,8 @@ export interface CustomerOrder {
+   // erp_restaurant: the table already has another order (staff or another customer) and adding to it
+   // is off, so this session's order would be refused: the app says it when the menu opens.
+   table_busy?: boolean
++  // Patch 89 (ticket 141): this session added a loyalty card (never which one).
++  loyalty_attached?: boolean
+   // erp_restaurant: order paid or cancelled, or the table's code turned off: a reload starts a new
+   // session instead of resuming this one (Patch 80).
+   session_closed?: boolean
+@@ -293,3 +299,46 @@ export async function sharePaymentLink(
+   )
+   return response.message
+ }
++
++// Patch 89 (ticket 141): loyalty card from the QR menu (erp_restaurant qr_loyalty).
++export interface LoyaltySignupResult {
++  status: 'created' | 'exists' | 'ask_till' | 'invalid' | 'too_many' | 'unavailable'
++  field?: 'full_name' | 'phone' | 'consent'
++  full_name?: string
++  qr?: string
++  google_wallet?: string
++  /** The open order: none yet (the card goes on the first one), taken, or not_taken (show the card at the till). */
++  order?: LoyaltyOrderState
++}
++
++export type LoyaltyOrderState = 'none' | 'taken' | 'not_taken'
++
++export interface LoyaltyLookupResult {
++  status: 'attached' | 'not_found' | 'invalid' | 'too_many' | 'unavailable'
++  order?: LoyaltyOrderState
++}
++
++export async function loyaltySignup(session: string, fullName: string, phone: string, consent: boolean) {
++  const response = await call.post<FrappeResponse<LoyaltySignupResult>>(`${ERP}.qr_loyalty_signup`, {
++    _lang: activeLang(),
++    session,
++    full_name: fullName,
++    phone,
++    consent: consent ? 1 : 0,
++  })
++  return response.message
++}
++
++export async function loyaltyLookup(session: string, phone: string) {
++  const response = await call.post<FrappeResponse<LoyaltyLookupResult>>(`${ERP}.qr_loyalty_lookup`, {
++    _lang: activeLang(),
++    session,
++    phone,
++  })
++  return response.message
++}
++
++export async function loyaltyDetach(session: string) {
++  const response = await call.post<FrappeResponse<{ status: string }>>(`${ERP}.qr_loyalty_detach`, { _lang: activeLang(), session })
++  return response.message
++}
+diff --git a/self-order/src/lib/loyalty.ts b/self-order/src/lib/loyalty.ts
+new file mode 100644
+index 00000000..448f8d12
+--- /dev/null
++++ b/self-order/src/lib/loyalty.ts
+@@ -0,0 +1,17 @@
++// Patch 89 (ticket 141): the loyalty gain shown in the QR menu.
++import type { LoyaltyOffer } from './api'
++
++type T = (
++  key: 'loyalty_stamp' | 'loyalty_point_one' | 'loyalty_points',
++  params?: Record<string, string | number>,
++) => string
++
++/** "+10 points" / "+1 tampon", or null when a points estimate cannot be given (no total yet). Rounded down, like
++ * ERPNext's collection (amount spent / amount per point). */
++export function loyaltyGain(offer: LoyaltyOffer, total: number, t: T): string | null {
++  if (offer.mode === 'stamps') return t('loyalty_stamp')
++  if (!offer.amount_per_point || total <= 0) return null
++  const points = Math.floor(total / offer.amount_per_point)
++  if (points <= 0) return null
++  return points === 1 ? t('loyalty_point_one') : t('loyalty_points', { n: points })
++}
