@@ -3962,6 +3962,7 @@ Patch file: `patches/88-qr-app-new-phone-screen.patch` (both commits). Commit: c
 
 Browser check 2026-12-04 (test-cours, Pro, Administrator, Sonnet agent): steps 1 to 8, 10 (Patch 87 regressions) and 11's width check passed: name as text (no logo on test-cours), pill in place with the card height unchanged, cart sheet and amber request card, chips pinned, waiter sheet, footer link to reflowgo.ma, ar mirrored with prices left to right, en, pickup code card, no console error. At 356 px (iframe) in pickup mode no sideways scroll, the name cut to "Le Com…" and "Commande à emporter" on two lines. Not checked: a site with a logo image, a cart of 10 dishes, a refusal shown in the sheet, "Demander l'addition", the busy-table notice.
 Follow-up 2026-12-04 (owner): the place moved under the logo or name; the browser check above saw the old header (place beside the name) and is not redone for it; a logo image was never checked.
+Browser check 2026-12-04, header follow-up (test-cours, Sonnet agent, read-only, 400 / 360 px frames): "Table T2" in blue under "Le Comptoir", switch on the other side with no overlap; ar right to left with name and place stacked on the right, switch on the left, nothing clipped; en; pickup "Commande à emporter" under the name with a 70 px gap to the switch at 360 px, no sideways scroll in fr and ar; no console error. Still not checked: a logo image.
 
 ## Build and deploy
 
