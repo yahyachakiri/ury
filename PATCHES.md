@@ -3904,8 +3904,9 @@ Files touched: `self-order/src/layouts/MobileQRLayout.tsx` (layout redrawn, `Dis
 `self-order/src/i18n.tsx` (4 keys, en / fr / ar: `pickup_code_label`, `powered_by`, `close`, `view_cart`).
 
 What it does (phone layout only; kiosk and tablet layouts and `MenuGrid` / `CartPanel` unchanged):
-1. Header: the restaurant's logo (up to 160 x 44, name as text when there is no logo), the table or "Commande à
-   emporter" in blue, a segmented FR / ع / EN switch. Under it "Appeler un serveur" (table only) and "Recommencer".
+1. Header: the restaurant's logo (up to 200 x 44 and at most 55 % of the screen width; name as text, cut with "…",
+   when there is no logo), the table or "Commande à emporter" in blue under it (owner 2026-12-04; was beside it; at
+   most two lines), a segmented FR / ع / EN switch. Under it "Appeler un serveur" (table only) and "Recommencer".
 2. Categories (URY menu courses) as chips pinned at the top while scrolling, "Tout le menu" first; the menu in
    sections with their title, two cards per row: photo 4:3 (a plate icon when there is none or images are off),
    name, price. No "Ajouter" row: a round blue + over the photo's bottom end corner becomes a "− n +" pill in the
@@ -3940,7 +3941,7 @@ version (Patch 80 resumes it even on a re-scan of the same code) shows no logo u
 cancelled, expired) or "Recommencer"; the same holds for a logo changed in Settings.
 
 Acceptance criteria and manual test (test-dev, Pro, QR ordering on, "Test ..." items):
-1. Scan a table code: logo, "Table N", language switch, "Appeler un serveur", categories, cards with photos.
+1. Scan a table code: logo with "Table N" under it, language switch, "Appeler un serveur", categories, cards with photos.
 2. Tap + on a card: the pill "− 1 +" in the same place, card height unchanged, the bar shows 1 article and the total;
    − back to 0 gives the round + again.
 3. Tap the bar: the cart sheet; − / + change lines and totals; "Commander" sends, the sheet closes, the request
@@ -3949,16 +3950,18 @@ Acceptance criteria and manual test (test-dev, Pro, QR ordering on, "Test ..." i
 5. "Appeler un serveur": the sheet with three reasons, then "Un serveur arrive".
 6. Pickup code: "Commande à emporter", no waiter button, code card after sending.
 7. Footer with the Reflowgo logo, opens reflowgo.ma.
-8. ar: everything mirrored, prices left to right; en.
+8. ar: everything mirrored (logo and place on the right, switch on the left, no Arabic letter clipped), prices left
+   to right; en.
 9. A site without a logo: the restaurant's name in the header.
 10. Regressions: Patch 87 steps 1, 3, 6 and 7 (cancel, pickup cancel, order after a cancel, 4 s reset); "Demander
     l'addition"; Patch 77's busy-table notice; a send refused from the cart sheet shows its message in the sheet.
 11. A cart of 10 different dishes: the sheet scrolls, title and × reachable. 360 px phone with a wide logo in
-    pickup mode: the header fits.
+    pickup mode: the header fits. The place stays under the logo and does not touch the language switch.
 
 Patch file: `patches/88-qr-app-new-phone-screen.patch`. Commit: c7581164.
 
 Browser check 2026-12-04 (test-cours, Pro, Administrator, Sonnet agent): steps 1 to 8, 10 (Patch 87 regressions) and 11's width check passed: name as text (no logo on test-cours), pill in place with the card height unchanged, cart sheet and amber request card, chips pinned, waiter sheet, footer link to reflowgo.ma, ar mirrored with prices left to right, en, pickup code card, no console error. At 356 px (iframe) in pickup mode no sideways scroll, the name cut to "Le Com…" and "Commande à emporter" on two lines. Not checked: a site with a logo image, a cart of 10 dishes, a refusal shown in the sheet, "Demander l'addition", the busy-table notice.
+Follow-up 2026-12-04 (owner): the place moved under the logo or name; the browser check above saw the old header (place beside the name) and is not redone for it; a logo image was never checked.
 
 ## Build and deploy
 

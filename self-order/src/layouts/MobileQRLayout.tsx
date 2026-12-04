@@ -165,19 +165,20 @@ function MobileQRLayout({ initialContext }: LayoutProps) {
   return (
     <div className={`mx-auto min-h-screen max-w-[480px] bg-background ${cartCount > 0 ? 'pb-28' : 'pb-4'}`}>
       <header className="flex items-center justify-between gap-3 px-4 pt-3">
-        <div className="flex min-w-0 items-center gap-3">
+        {/* The place sits under the logo or the restaurant's name (owner 2026-12-04). */}
+        <div className="flex min-w-0 flex-col items-start gap-1">
           {context?.restaurant_logo ? (
             <img
               src={context.restaurant_logo}
               alt={context.restaurant_name || ''}
-              className="h-11 w-auto max-w-[min(160px,34vw)] shrink-0 rounded-md object-contain"
+              className="h-11 w-auto max-w-[min(200px,55vw,100%)] rounded-md object-contain"
             />
           ) : (
             context?.restaurant_name && (
-              <span className="truncate text-base font-semibold">{context.restaurant_name}</span>
+              <span className="max-w-full truncate text-base font-semibold">{context.restaurant_name}</span>
             )
           )}
-          <h1 className="min-w-0 text-[13px] font-semibold leading-tight text-primary min-[400px]:text-sm">{place}</h1>
+          <h1 className="line-clamp-2 max-w-full text-sm font-semibold leading-tight text-primary">{place}</h1>
         </div>
         <div role="group" aria-label={t('language')} className="flex shrink-0 rounded-md bg-muted p-0.5">
           {LANGS.map((option) => (
