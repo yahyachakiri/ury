@@ -4027,6 +4027,8 @@ Acceptance criteria and manual test (test-cours, Pro, loyalty on in Points mode,
 
 Patch file: `patches/89-qr-app-loyalty-card.patch`. Commit: 2f674cda.
 
+Browser check 2026-12-04 (test-cours, Pro, loyalty on in Points mode, table T99, Sonnet agent): banner and bar "+2 points" for a 25 DH dish; empty "Créer ma carte" gave the field message with no server call; a tap on the backdrop kept the sheet; card created for "Test QR Fidelite" (QR, Google Wallet button, download) and the banner turned green; "J'ai déjà une carte" with that number gave the masked number and no name or balance, "Changer" back to the field; an unknown number gave its message; the sent sheet offered the card after an order sent without one (cancelled by the customer); ar right to left with "+2 نقاط" number first, en; no console error. Not checked: Valider and payment with points earned, the refusal to spend before a waiter scan and the scan itself, a split bill, the printed bill, stamps mode, Essentiel, "Trop d'essais", a 360 px phone.
+
 ## Build and deploy
 
 `pos/vite.config.ts` builds directly into `ury/public/pos` inside this
