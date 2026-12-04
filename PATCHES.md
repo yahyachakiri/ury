@@ -3892,6 +3892,8 @@ as for bill requests). The `.dark` theme is not overridden (the app does not use
 
 Patch file: `patches/87-qr-cancel-call-waiter-blue.patch`. Commit: 9fffeda7.
 
+Browser check 2026-12-04 (test-cours, Pro, Administrator, Sonnet agent): steps 1, 3, 4, 6, 7 and 9 passed. Table request cancelled from the phone (till toast gone, no order on the table), pickup order cancelled ("Commande QR n° 1 annulée par le client"), a re-order on that page refused, "Recommencer" empties the cart, the waiter call toast on the till within about 3 s and no second toast within 2 minutes, the 4 s reset, blue buttons, fr / ar (right to left) / en. Not checked: step 2 (validated request), the refusal after the bill is printed, step 5's "Ouvrir la commande" / waiter app, step 8.
+
 ### Patch 88 — QR ordering app: new phone screen (restaurant logo, menu cards with photos, cart sheet, Reflowgo footer)
 
 Owner 2026-12-03 / 2026-12-04, ticket 140 (workspace `tasks/140-qr-app-redesign.md`), drawn first in
@@ -3955,6 +3957,8 @@ Acceptance criteria and manual test (test-dev, Pro, QR ordering on, "Test ..." i
     pickup mode: the header fits.
 
 Patch file: `patches/88-qr-app-new-phone-screen.patch`. Commit: c7581164.
+
+Browser check 2026-12-04 (test-cours, Pro, Administrator, Sonnet agent): steps 1 to 8, 10 (Patch 87 regressions) and 11's width check passed: name as text (no logo on test-cours), pill in place with the card height unchanged, cart sheet and amber request card, chips pinned, waiter sheet, footer link to reflowgo.ma, ar mirrored with prices left to right, en, pickup code card, no console error. At 356 px (iframe) in pickup mode no sideways scroll, the name cut to "Le Com…" and "Commande à emporter" on two lines. Not checked: a site with a logo image, a cart of 10 dishes, a refusal shown in the sheet, "Demander l'addition", the busy-table notice.
 
 ## Build and deploy
 
