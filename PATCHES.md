@@ -3958,7 +3958,7 @@ Acceptance criteria and manual test (test-dev, Pro, QR ordering on, "Test ..." i
 11. A cart of 10 different dishes: the sheet scrolls, title and × reachable. 360 px phone with a wide logo in
     pickup mode: the header fits. The place stays under the logo and does not touch the language switch.
 
-Patch file: `patches/88-qr-app-new-phone-screen.patch`. Commit: c7581164.
+Patch file: `patches/88-qr-app-new-phone-screen.patch` (both commits). Commit: c7581164, header follow-up b43933ec.
 
 Browser check 2026-12-04 (test-cours, Pro, Administrator, Sonnet agent): steps 1 to 8, 10 (Patch 87 regressions) and 11's width check passed: name as text (no logo on test-cours), pill in place with the card height unchanged, cart sheet and amber request card, chips pinned, waiter sheet, footer link to reflowgo.ma, ar mirrored with prices left to right, en, pickup code card, no console error. At 356 px (iframe) in pickup mode no sideways scroll, the name cut to "Le Com…" and "Commande à emporter" on two lines. Not checked: a site with a logo image, a cart of 10 dishes, a refusal shown in the sheet, "Demander l'addition", the busy-table notice.
 Follow-up 2026-12-04 (owner): the place moved under the logo or name; the browser check above saw the old header (place beside the name) and is not redone for it; a logo image was never checked.
