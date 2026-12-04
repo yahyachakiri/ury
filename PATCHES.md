@@ -3954,7 +3954,7 @@ Acceptance criteria and manual test (test-dev, Pro, QR ordering on, "Test ..." i
 11. A cart of 10 different dishes: the sheet scrolls, title and × reachable. 360 px phone with a wide logo in
     pickup mode: the header fits.
 
-Patch file: `patches/88-qr-app-new-phone-screen.patch`. Commit: (pending).
+Patch file: `patches/88-qr-app-new-phone-screen.patch`. Commit: c7581164.
 
 ## Build and deploy
 
