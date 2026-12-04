@@ -31,7 +31,11 @@ export interface OrderingContext {
   restaurant_logo?: string | null
   restaurant_name?: string | null
   powered_by_logo?: string | null
+  // Patch 89 (ticket 141): the loyalty card offered in this menu, sent by erp_restaurant; absent or null = not offered.
+  loyalty?: LoyaltyOffer | null
 }
+
+export type LoyaltyOffer = { mode: 'points'; amount_per_point: number | null } | { mode: 'stamps' }
 
 export interface MenuItem {
   item: string
@@ -77,6 +81,8 @@ export interface CustomerOrder {
   // erp_restaurant: the table already has another order (staff or another customer) and adding to it
   // is off, so this session's order would be refused: the app says it when the menu opens.
   table_busy?: boolean
+  // Patch 89 (ticket 141): this session added a loyalty card (never which one).
+  loyalty_attached?: boolean
   // erp_restaurant: order paid or cancelled, or the table's code turned off: a reload starts a new
   // session instead of resuming this one (Patch 80).
   session_closed?: boolean
@@ -291,5 +297,48 @@ export async function sharePaymentLink(
     `${M}.share_payment_link`,
     { _lang: activeLang(), session, recipient },
   )
+  return response.message
+}
+
+// Patch 89 (ticket 141): loyalty card from the QR menu (erp_restaurant qr_loyalty).
+export interface LoyaltySignupResult {
+  status: 'created' | 'exists' | 'ask_till' | 'invalid' | 'too_many' | 'unavailable'
+  field?: 'full_name' | 'phone' | 'consent'
+  full_name?: string
+  qr?: string
+  google_wallet?: string
+  /** The open order: none yet (the card goes on the first one), taken, or not_taken (show the card at the till). */
+  order?: LoyaltyOrderState
+}
+
+export type LoyaltyOrderState = 'none' | 'taken' | 'not_taken'
+
+export interface LoyaltyLookupResult {
+  status: 'attached' | 'not_found' | 'invalid' | 'too_many' | 'unavailable'
+  order?: LoyaltyOrderState
+}
+
+export async function loyaltySignup(session: string, fullName: string, phone: string, consent: boolean) {
+  const response = await call.post<FrappeResponse<LoyaltySignupResult>>(`${ERP}.qr_loyalty_signup`, {
+    _lang: activeLang(),
+    session,
+    full_name: fullName,
+    phone,
+    consent: consent ? 1 : 0,
+  })
+  return response.message
+}
+
+export async function loyaltyLookup(session: string, phone: string) {
+  const response = await call.post<FrappeResponse<LoyaltyLookupResult>>(`${ERP}.qr_loyalty_lookup`, {
+    _lang: activeLang(),
+    session,
+    phone,
+  })
+  return response.message
+}
+
+export async function loyaltyDetach(session: string) {
+  const response = await call.post<FrappeResponse<{ status: string }>>(`${ERP}.qr_loyalty_detach`, { _lang: activeLang(), session })
   return response.message
 }

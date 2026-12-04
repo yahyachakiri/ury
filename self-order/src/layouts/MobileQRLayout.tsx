@@ -18,7 +18,9 @@ import {
   Utensils,
   X,
 } from 'lucide-react'
+import { LoyaltyBanner, LoyaltyBar, LoyaltySheet, SentSheet } from '../components/QrLoyalty'
 import { useOrderingSession } from '../hooks/useOrderingSession'
+import { loyaltyGain } from '../lib/loyalty'
 import type { CallReason, MenuItem, OrderingContext } from '../lib/api'
 import { LANGS, useI18n } from '../i18n'
 
@@ -62,8 +64,14 @@ function MobileQRLayout({ initialContext }: LayoutProps) {
   const { t, items, lang, setLang } = useI18n()
   // Patch 87 (ticket 139): a cancel needs a second tap ("order" = the pickup order, else a request name).
   const [confirming, setConfirming] = useState<string | null>(null)
-  const [sheet, setSheet] = useState<'cart' | 'waiter' | null>(null)
+  const [sheet, setSheet] = useState<'cart' | 'waiter' | 'loyalty' | 'sent' | null>(null)
   const [category, setCategory] = useState(ALL)
+  // Patch 89 (ticket 141): the loyalty sheet's first tab, and this session's card as the customer last changed it
+  // (the order reload then confirms it).
+  const [loyaltyTab, setLoyaltyTab] = useState<'new' | 'have'>('new')
+  const [attachedHere, setAttachedHere] = useState<{ session: string; value: boolean } | null>(null)
+  const sentTotal = useRef(0)
+  const offered = useRef<string | null>(null)
 
   const categories = useMemo(() => {
     const seen = new Map<string, string>()
@@ -85,13 +93,25 @@ function MobileQRLayout({ initialContext }: LayoutProps) {
   // After a send, the request card (or a refusal) is at the top of the page: show it. A refusal also
   // closes the cart sheet, whose overlay would hide the message.
   const wasSubmitting = useRef(false)
+  const offer = context?.loyalty ?? null
+  const attached =
+    attachedHere && attachedHere.session === context?.session ? attachedHere.value : !!order?.loyalty_attached
   useEffect(() => {
+    if (submitting && !wasSubmitting.current) sentTotal.current = cartTotal
     if (wasSubmitting.current && !submitting && (cartCount === 0 || error)) {
-      setSheet(null)
+      // Patch 89: a sent order without a card gets the card offer once per session (06c).
+      const offerCard = !error && !!offer && !attached && !!context && offered.current !== context.session
+      if (offerCard && context) offered.current = context.session
+      setSheet(offerCard ? 'sent' : null)
       window.scrollTo({ top: 0, behavior: 'smooth' })
     }
     wasSubmitting.current = submitting
-  }, [submitting, cartCount, error])
+  }, [submitting, cartCount, error, cartTotal, offer, attached, context])
+
+  function openLoyalty(tab: 'new' | 'have') {
+    setLoyaltyTab(tab)
+    setSheet('loyalty')
+  }
 
   // A sheet: Escape closes it, the page behind does not scroll, focus goes into it and back after.
   const sheetRef = useRef<HTMLDivElement>(null)
@@ -161,9 +181,17 @@ function MobileQRLayout({ initialContext }: LayoutProps) {
     .map((cat) => ({ ...cat, items: menu.filter((item) => (item.course ?? '') === cat.key) }))
 
   const place = isPickup ? t('order_for_pickup') : context?.table ? t('table', { table: context.table }) : t('order')
+  // Patch 89: no offer once the order is paid or closed (a card added then would earn nothing).
+  const showLoyalty = !!offer && !orderCancelled && !order?.session_closed
+  const showLoyaltyBar = showLoyalty && !attached && cartCount > 0
+  const orderTotal = order?.grand_total ?? 0
 
   return (
-    <div className={`mx-auto min-h-screen max-w-[480px] bg-background ${cartCount > 0 ? 'pb-28' : 'pb-4'}`}>
+    <div
+      className={`mx-auto min-h-screen max-w-[480px] bg-background ${
+        showLoyaltyBar ? 'pb-40' : cartCount > 0 ? 'pb-28' : 'pb-4'
+      }`}
+    >
       <header className="flex items-center justify-between gap-3 px-4 pt-3">
         {/* The place sits under the logo or the restaurant's name (owner 2026-12-04). */}
         <div className="flex min-w-0 flex-col items-start gap-1">
@@ -424,6 +452,18 @@ function MobileQRLayout({ initialContext }: LayoutProps) {
       )}
 
       <main className="px-4">
+        {/* Patch 89: the card offer, never dismissed (owner); once added, the line that says so. */}
+        {showLoyalty && offer && (
+          <div className="mt-4">
+            <LoyaltyBanner
+              offer={offer}
+              attached={attached}
+              gain={loyaltyGain(offer, orderTotal + cartTotal, t)}
+              hasOrder={!!order && order.items.length > 0 && cartCount === 0}
+              onOpen={() => openLoyalty('new')}
+            />
+          </div>
+        )}
         {sections.map((section) => (
           <section key={section.key} className="mt-4">
             {categories.length > 1 && <h2 className="mb-3 text-lg font-semibold">{section.label}</h2>}
@@ -454,6 +494,9 @@ function MobileQRLayout({ initialContext }: LayoutProps) {
 
       {cartCount > 0 && (
         <div className="fixed inset-x-0 bottom-0 z-20 border-t bg-background">
+          {showLoyaltyBar && offer && (
+            <LoyaltyBar offer={offer} gain={loyaltyGain(offer, cartTotal, t)} onOpen={() => openLoyalty('new')} />
+          )}
           <div className="mx-auto flex max-w-[480px] items-center justify-between gap-3 px-4 pt-3 pb-[max(0.75rem,env(safe-area-inset-bottom))]">
             <button
               type="button"
@@ -486,7 +529,11 @@ function MobileQRLayout({ initialContext }: LayoutProps) {
       )}
 
       {sheet && (
-        <div className="fixed inset-0 z-30 flex items-end justify-center bg-black/40" onClick={() => setSheet(null)}>
+        <div
+          className="fixed inset-0 z-30 flex items-end justify-center bg-black/40"
+          // Patch 89: a tap beside the card sheet does not close it (a new card's QR is shown once).
+          onClick={() => sheet !== 'loyalty' && setSheet(null)}
+        >
           <div
             ref={sheetRef}
             tabIndex={-1}
@@ -497,6 +544,29 @@ function MobileQRLayout({ initialContext }: LayoutProps) {
             onClick={(event) => event.stopPropagation()}
           >
             <div className="mx-auto mb-3 h-1 w-9 rounded-full bg-muted" aria-hidden />
+            {sheet === 'loyalty' && offer && context ? (
+              <LoyaltySheet
+                session={context.session}
+                offer={offer}
+                gain={loyaltyGain(offer, orderTotal + cartTotal || sentTotal.current, t)}
+                initialTab={loyaltyTab}
+                restaurantLogo={context.restaurant_logo}
+                restaurantName={context.restaurant_name}
+                onAttached={() => setAttachedHere({ session: context.session, value: true })}
+                onDetached={() => setAttachedHere({ session: context.session, value: false })}
+                onClose={() => setSheet(null)}
+              />
+            ) : sheet === 'sent' && offer ? (
+              <SentSheet
+                offer={offer}
+                gain={loyaltyGain(offer, sentTotal.current, t)}
+                isPickup={isPickup}
+                onCreate={() => openLoyalty('new')}
+                onHaveCard={() => openLoyalty('have')}
+                onClose={() => setSheet(null)}
+              />
+            ) : sheet === 'cart' || sheet === 'waiter' ? (
+              <>
             <div className="mb-3 flex items-center justify-between">
               <h2 id="sheet-title" className="text-lg font-semibold">
                 {sheet === 'cart' ? t('cart') : t('call_why')}
@@ -580,6 +650,8 @@ function MobileQRLayout({ initialContext }: LayoutProps) {
                 })}
               </div>
             )}
+              </>
+            ) : null}
           </div>
         </div>
       )}

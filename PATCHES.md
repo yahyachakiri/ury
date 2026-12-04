@@ -3964,6 +3964,69 @@ Browser check 2026-12-04 (test-cours, Pro, Administrator, Sonnet agent): steps 1
 Follow-up 2026-12-04 (owner): the place moved under the logo or name; the browser check above saw the old header (place beside the name) and is not redone for it; a logo image was never checked.
 Browser check 2026-12-04, header follow-up (test-cours, Sonnet agent, read-only, 400 / 360 px frames): "Table T2" in blue under "Le Comptoir", switch on the other side with no overlap; ar right to left with name and place stacked on the right, switch on the left, nothing clipped; en; pickup "Commande à emporter" under the name with a 70 px gap to the switch at 360 px, no sideways scroll in fr and ar; no console error. Still not checked: a logo image.
 
+### Patch 89 — QR ordering app: loyalty card from the menu ("Nouvelle carte" / "J'ai déjà une carte")
+
+Owner 2026-12-03 / 2026-12-04, ticket 141 (workspace `tasks/141-qr-app-loyalty-signup.md`), drawn first in
+`docs/design/qr-ordering-app/` (05 to 06c). Stamps mode shows "+1 tampon" (owner 2026-12-04).
+
+Files touched: `self-order/src/components/QrLoyalty.tsx` (new: banner, bar, card sheet, "sent" sheet),
+`self-order/src/lib/loyalty.ts` (new: the gain estimate; separate file for the react-refresh lint rule),
+`self-order/src/lib/api.ts` (`OrderingContext.loyalty`, `CustomerOrder.loyalty_attached`, `loyaltySignup`,
+`loyaltyLookup`, `loyaltyDetach`), `self-order/src/i18n.tsx` (about 62 `loyalty_*` keys plus `sent_title`,
+`sent_counter`, en / fr / ar), `self-order/src/layouts/MobileQRLayout.tsx` (4 hunks: state and the sent effect, the
+banner at the top of the menu, the bar above the cart, the two sheets; the cart / waiter sheet body is wrapped
+without re-indenting to keep the hunk small: do not reformat it).
+
+What it does (phone layout only; kiosk and tablet layouts unchanged):
+1. Banner at the top of the menu, never dismissed: "Gagnez des points avec cette commande" + "Rejoindre" (stamps:
+   a stamp); once a card is on the order a green line "Carte de fidélité ajoutée · +N points au paiement" (stamps:
+   "+1 tampon par le caissier"). Bar above the cart while browsing: "Gagnez +N points avec cette commande" +
+   "Ajouter ma carte". N = floor(order + cart / amount per point), "environ".
+2. Sheet "Nouvelle carte": name, phone, consent with the privacy link; checked in the app first (an empty tap uses no
+   try); created: the card with its QR (shown once), Google Wallet when the server sends its link, PNG download.
+   A number that already has a card: "Ajouter cette carte"; a number known without an active card: "show your card
+   or give your number at the till".
+3. Sheet "J'ai déjà une carte": phone number only; attached (masked number, "Changer" takes it off), not found
+   (create with this number / correct it), too many tries (also for Frappe's HTTP 429). Nothing about the card
+   (name, balance, code) is ever shown.
+4. When the open order cannot take the card (another customer on it, or a save refused): "Votre carte est
+   enregistrée. Pour cette commande, montrez-la à la caisse."
+5. After a send without a card, the "Commande envoyée" sheet offers the card once per session. No offer once the
+   order is paid or closed. A tap beside the card sheet does not close it (Escape and × do).
+
+Why not in erp_restaurant alone: the screen is drawn by URY's customer app bundle (an iframe of /points was weighed:
+same fork lines in a new file, plus sizing, focus and language sync). Everything else is in erp_restaurant:
+`qr_loyalty.py` (card kept on URY Ordering Session `custom_loyalty_customer`, put on the session's order by a
+POS Invoice before_validate hook, `custom_loyalty_from_qr` mark: earns, never spends until staff scan that card on
+that order; split bills inherit it; the bill shows no balance), `api/ury_compat.qr_loyalty_signup / lookup / detach`
+(guest, rate-limited per session, per QR code, per phone, per site; never per IP), `get_ordering_context.loyalty`,
+`get_customer_order.loyalty_attached`. Without them (upstream server) no offer is shown.
+
+Risk profile: medium. New files carry most of it; `MobileQRLayout.tsx` hunks apply only after Patches 87 and 88.
+Deploy and migrate erp_restaurant first (two new fields; a site not migrated shows no offer and keeps working).
+Needs the manual `cd apps/ury/self-order && yarn build`. A session resumed from a context stored before this version
+(Patch 80) shows no offer until it ends or "Recommencer".
+Known limit (owner 2026-12-04): a card typed in by phone spends points only after a waiter app scan on that order (the
+till's own scan is refused on a sent order, Patch 47), so a pickup order with such a card earns points only.
+
+Acceptance criteria and manual test (test-cours, Pro, loyalty on in Points mode, QR ordering on, "Test ..." items):
+1. Scan a table code: the banner; add a dish: the bar shows "+N points" for the cart.
+2. "Ajouter ma carte" → Nouvelle carte: empty tap shows the field message; name, phone, consent → the card with its
+   QR, "+N points au paiement"; "Continuer": the banner turns green. The new customer exists in /admin Clients.
+3. Send the order, Valider at the till: the till's order is on that customer; pay: points earned once.
+4. Another phone, same table code, "J'ai déjà une carte" with that number: attached, masked number; "Changer" takes it
+   off (the order goes back to Client comptoir when the card came from this menu).
+5. Pay such an order with points at the till: refused ("scan the card"). Waiter app scan of the card on that order,
+   then pay with points: accepted. The printed bill shows no balance before the scan.
+6. Unknown number: "Aucune carte avec le numéro …"; a number of a customer without a card: the till message.
+7. Many lookups from one table: "Trop d'essais".
+8. Stamps mode: "+1 tampon", no points estimate.
+9. ar (right to left: "+6 نقاط" with the number first, phone number in order) and en.
+10. Essentiel, or loyalty off: no banner, no bar, endpoints refused.
+11. Regressions of Patches 87 and 88: send from the cart sheet, a refusal shown in the sheet, waiter sheet, cancel.
+
+Patch file: `patches/89-qr-app-loyalty-card.patch`. Commit: (to fill).
+
 ## Build and deploy
 
 `pos/vite.config.ts` builds directly into `ury/public/pos` inside this
